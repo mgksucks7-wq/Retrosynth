@@ -38,4 +38,6 @@ Development without the engine: `pip install -r requirements-dev.txt && pytest`
 * Data lives in `~/MolecularAI` (override `RETROSYNTH_HOME`).
 
 ## Layout
+**AI/engineer handoff: see [AI_HANDOFF.md](AI_HANDOFF.md).**
+
 `backend/` FastAPI app - `frontend/` React UI - `tests/` - `data/templates/` - `scripts/` - `docs/`
