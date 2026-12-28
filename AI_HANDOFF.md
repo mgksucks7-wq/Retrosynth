@@ -1,5 +1,17 @@
 # AI handoff: read this first
 
+> **INSTRUCTION TO ANY AI WORKING IN THIS REPO: keep this file current.**
+> Update it in the same commit as your work, whenever any of these happen:
+> 1. You change behavior, add/remove a feature, or change a rule-bearing file
+>    (`screening.py`, `evidence.py`, `retro.py`, `reports.py`, `main.py` guards) -> add a row to **Change log** (section 10).
+> 2. Something fails, errors, is blocked, or turns out to be wrong -> add a row to **Error log** (section 11)
+>    with what you tried, the exact error, and the cause or status. Do not delete old rows; mark them `fixed` instead.
+> 3. You verify or disprove something marked UNVERIFIED -> update sections 4 and 6 and the matching row.
+> 4. You answer an open question -> move it from section 7 into the Change log.
+> 5. Tests, status or limits change -> also update `docs/STATUS.md` and `reports/TEST_REPORT.md`.
+> Rules: be accurate over flattering, mark unverified claims as unverified, never record secrets or API keys here,
+> and never weaken section 2 (the safety and privacy rules) without the owner's explicit written approval.
+
 Briefing for any AI assistant or engineer continuing this repository. It is meant to be accurate over
 flattering. Where something is unverified, it says so.
 
@@ -109,3 +121,16 @@ below. See `docs/STATUS.md` and `reports/TEST_REPORT.md`.
 ## 9. Conventions
 Commit messages end with the attribution lines the session provides. Do not commit `.env`, keys, `*.sqlite3`,
 or `frontend/dist`. Add a test for any change to screening, privacy guards or report wording.
+
+## 10. Change log (append newest at the bottom; one row per change)
+| Date | Author (AI/model or human) | Change | Files | Tests run / result |
+|---|---|---|---|---|
+| 2026-12-28 | Claude Sonnet 5.5 | Initial backend, screening, evidence adapter, reports, AiZynthFinder adapter, React UI, scripts, docs | all | pytest 50 passed, 1 skipped; UI smoke test passed |
+| 2026-12-28 | Claude Sonnet 5.5 | Added this handoff file and its maintenance rules | AI_HANDOFF.md, README.md | none (docs only) |
+
+## 11. Error log (append newest at the bottom; never delete, mark `fixed`)
+| Date | Author | What you tried | Exact error / symptom | Cause / status |
+|---|---|---|---|---|
+| 2026-12-28 | Claude Sonnet 5.5 | See section 5 for the errors from the initial build | - | Copy new entries here going forward |
+
+Template row: `| YYYY-MM-DD | who | command or action | exact error text | cause; fixed / open / workaround |`
