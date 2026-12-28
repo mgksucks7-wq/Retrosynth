@@ -1,0 +1,7 @@
+name: retrosynth
+channels: [conda-forge]
+dependencies:
+  - python=3.11            # AiZynthFinder 4.4.x supports Python 3.10-3.12
+  - pip
+  - pip:
+      - -r requirements.txt

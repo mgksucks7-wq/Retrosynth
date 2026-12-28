@@ -1,0 +1,335 @@
+"""FastAPI app. Binds to 127.0.0.1; rejects foreign Host/Origin headers (DNS-rebinding/CSRF)."""
+from __future__ import annotations
+
+import json
+import os
+import platform
+import shutil
+import subprocess
+from pathlib import Path
+from urllib.parse import urlparse
+
+from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi.responses import JSONResponse, PlainTextResponse, HTMLResponse
+from pydantic import BaseModel, Field
+from sqlalchemy import select
+
+from . import DISCLAIMER, __version__, chem, reference_data, retro, reports, screening
+from .config import Settings, get_settings
+from .db import AuditLog, Compound, Database, Job, ScreeningResult, Setting, EvidenceItem
+from .evidence import EvidenceClient, EvidenceError, ExternalSearchBlocked, is_stale
+
+LOCAL_HOSTS = {"127.0.0.1", "localhost", "[::1]", "::1", "testserver"}
+
+
+def get_api_key() -> str | None:
+    try:
+        import keyring
+        k = keyring.get_password("retrosynth", "search_api_key")
+        if k:
+            return k
+    except Exception:
+        pass
+    return os.environ.get("RETROSYNTH_SEARCH_API_KEY") or None
+
+
+class SmilesIn(BaseModel):
+    smiles: str = Field(max_length=5000)
+    name: str | None = Field(default=None, max_length=300)
+    save: bool = False
+
+
+class ScreenIn(BaseModel):
+    smiles: str = Field(max_length=5000)
+    name: str | None = None
+    cas: str | None = None
+    source_identifier: str | None = None
+
+
+class SearchIn(BaseModel):
+    query: str = Field(min_length=2, max_length=300)
+    confirmed: bool = False
+    refresh: bool = False
+
+
+class RetroIn(BaseModel):
+    smiles: str = Field(max_length=5000)
+    iteration_limit: int | None = None
+    time_limit: int | None = None
+    max_transforms: int | None = None
+
+
+class SettingsIn(BaseModel):
+    local_only: bool | None = None
+    external_search_enabled: bool | None = None
+
+
+def create_app(settings: Settings | None = None, db: Database | None = None,
+               evidence_transport=None) -> FastAPI:
+    settings = settings or get_settings()
+    settings.ensure_dirs()
+    db = db or Database(settings.db_path)
+    jobs = retro.JobRunner(settings, db)
+    app = FastAPI(title="Retrosynth", version=__version__)
+    app.state.settings, app.state.db = settings, db
+
+    # persisted privacy settings override defaults (defaults are the safest values)
+    with db.session() as s:
+        for key in ("local_only", "external_search_enabled"):
+            row = s.get(Setting, key)
+            if row:
+                setattr(settings, key, row.value == "true")
+
+    def evidence_client() -> EvidenceClient:
+        return EvidenceClient(settings, db, get_api_key(), transport=evidence_transport)
+
+    @app.middleware("http")
+    async def local_only_guard(request: Request, call_next):
+        host = (request.headers.get("host") or "").rsplit(":", 1)[0] if not (request.headers.get("host") or "").startswith("[") \
+            else "[::1]"
+        if host not in LOCAL_HOSTS:
+            return JSONResponse({"detail": "Forbidden host"}, status_code=403)
+        if request.method not in ("GET", "HEAD", "OPTIONS"):
+            origin = request.headers.get("origin")
+            if origin and (urlparse(origin).hostname or "") not in {"127.0.0.1", "localhost", "::1"}:
+                return JSONResponse({"detail": "Forbidden origin"}, status_code=403)
+        return await call_next(request)
+
+    # ---- status -------------------------------------------------------------------------
+    @app.get("/api/status")
+    def status():
+        diag = retro.diagnostics(settings)
+        with db.session() as s:
+            n = screening.active_record_count(s)
+        warnings = []
+        if n == 0:
+            warnings.append("No reference data loaded: screening returns UNKNOWN for everything.")
+        if not diag.ready:
+            warnings.extend(diag.messages)
+        return {"version": __version__, "disclaimer": DISCLAIMER, "local_only": settings.local_only,
+                "external_search_enabled": settings.external_search_enabled,
+                "reference_records": n, "retrosynthesis": diag.to_dict(), "warnings": warnings,
+                "hardware": hardware_info(), "data_home": str(settings.home)}
+
+    @app.get("/api/diagnostics/retrosynthesis")
+    def diagnostics():
+        return retro.diagnostics(settings).to_dict()
+
+    # ---- molecules ----------------------------------------------------------------------
+    @app.post("/api/molecule/validate")
+    def validate(body: SmilesIn):
+        rec = chem.validate_smiles(body.smiles, with_svg=True)
+        out = rec.to_dict()
+        if rec.valid and body.save:
+            with db.session() as s:
+                c = Compound(input_smiles=rec.input, canonical_smiles=rec.canonical_smiles,
+                             inchikey=rec.inchikey, formula=rec.formula, mol_weight=rec.mol_weight,
+                             name=body.name)
+                s.add(c)
+                s.flush()
+                out["compound_id"] = c.id
+        return out
+
+    @app.post("/api/molecule/import")
+    async def import_molecules(file: UploadFile = File(...)):
+        data = await file.read()
+        if len(data) > 20 * 1024 * 1024:
+            raise HTTPException(413, "File too large")
+        name = (file.filename or "").lower()
+        text = data.decode("utf-8", errors="replace")
+        if name.endswith((".sdf", ".sd")):
+            recs = chem.parse_sdf_text(text)
+        elif name.endswith(".mol"):
+            recs = [chem.validate_molblock(text)]
+        elif name.endswith((".csv", ".smi", ".txt")):
+            first = [ln.split(",")[0].split()[0] for ln in text.splitlines()[:1000] if ln.strip()]
+            if name.endswith(".csv") and first and first[0].lower() in {"smiles", "smile"}:
+                first = first[1:]
+            recs = [chem.validate_smiles(x) for x in first]
+        else:
+            raise HTTPException(400, "Unsupported file type (use .sdf, .mol, .csv, .smi, .txt)")
+        return {"count": len(recs), "records": [r.to_dict() for r in recs]}
+
+    # ---- screening ----------------------------------------------------------------------
+    def _screen_one(s, smiles: str, name=None, cas=None, source_identifier=None) -> dict:
+        rec = chem.validate_smiles(smiles)
+        if not rec.valid:
+            raise HTTPException(422, f"Invalid structure: {rec.error}")
+        if cas and not screening.valid_cas(cas):
+            raise HTTPException(422, "CAS number fails checksum validation")
+        res = screening.screen(s, inchikey=rec.inchikey, cas=cas, source_identifier=source_identifier,
+                               name=name)
+        out = {"smiles": smiles, "name": name, "canonical_smiles": rec.canonical_smiles,
+               "formula": rec.formula, "mol_weight": rec.mol_weight, "inchikey": rec.inchikey,
+               "screen": res.to_dict(), "reviewed": False,
+               "fragment_note": rec.normalization_changes}
+        return out
+
+    @app.post("/api/screen")
+    def screen_compound(body: ScreenIn):
+        with db.session() as s:
+            out = _screen_one(s, body.smiles, body.name, body.cas, body.source_identifier)
+            row = ScreeningResult(status=out["screen"]["status"], detail_json=json.dumps(out))
+            s.add(row)
+            s.flush()
+            out["screening_id"] = row.id
+        out["overall"] = reports.overall_label([out])
+        return out
+
+    @app.post("/api/screen/{screening_id}/review")
+    def mark_reviewed(screening_id: int, note: str = Form("")):
+        with db.session() as s:
+            row = s.get(ScreeningResult, screening_id)
+            if row is None:
+                raise HTTPException(404, "Not found")
+            row.reviewed, row.reviewer_note = True, note
+        db.audit("screening_reviewed", {"id": screening_id, "note": note})
+        return {"ok": True}
+
+    # ---- reference data -----------------------------------------------------------------
+    @app.get("/api/reference/snapshots")
+    def snapshots():
+        return reference_data.list_snapshots(db)
+
+    @app.post("/api/reference/import")
+    async def import_reference(file: UploadFile = File(...), label: str = Form(...),
+                               is_sample: bool = Form(False)):
+        data = await file.read()
+        try:
+            rep = reference_data.import_reference(db, data, file.filename or "upload.csv", label,
+                                                  is_sample, settings.snapshots_dir)
+        except (ValueError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise HTTPException(400, f"Could not read file: {exc}")
+        if rep.errors:
+            return JSONResponse({"accepted": 0, "errors": rep.errors, "warnings": rep.warnings}, 422)
+        return {"accepted": rep.accepted, "snapshot_id": rep.snapshot_id, "warnings": rep.warnings}
+
+    @app.post("/api/reference/snapshots/{snapshot_id}/active")
+    def snapshot_active(snapshot_id: int, active: bool):
+        try:
+            reference_data.set_snapshot_active(db, snapshot_id, active)
+        except KeyError:
+            raise HTTPException(404, "Snapshot not found")
+        return {"ok": True}
+
+    # ---- evidence -----------------------------------------------------------------------
+    @app.post("/api/evidence/preview")
+    def evidence_preview(body: SearchIn):
+        return evidence_client().preview_request(body.query).__dict__
+
+    @app.post("/api/evidence/search")
+    def evidence_search(body: SearchIn):
+        try:
+            return evidence_client().search(body.query, confirmed=body.confirmed, refresh=body.refresh)
+        except ExternalSearchBlocked as exc:
+            raise HTTPException(403, str(exc))
+        except EvidenceError as exc:
+            raise HTTPException(502, str(exc))
+
+    @app.get("/api/evidence")
+    def evidence_list():
+        with db.session() as s:
+            rows = s.scalars(select(EvidenceItem).order_by(EvidenceItem.id.desc()).limit(200)).all()
+            return [dict(query=r.query, provider=r.provider, title=r.title, url=r.url, snippet=r.snippet,
+                         domain=r.domain, official=r.official, retrieved_at=r.retrieved_at.isoformat(),
+                         stale=is_stale(r.retrieved_at.isoformat(), settings.stale_after_days))
+                    for r in rows]
+
+    # ---- retrosynthesis -----------------------------------------------------------------
+    @app.post("/api/retro/jobs")
+    def retro_start(body: RetroIn):
+        rec = chem.validate_smiles(body.smiles)
+        if not rec.valid:
+            raise HTTPException(422, f"Invalid structure: {rec.error}")
+        limits = {k: v for k, v in body.model_dump().items() if k != "smiles" and v is not None}
+        try:
+            job_id = jobs.start(rec.canonical_smiles, limits)
+        except RuntimeError as exc:
+            raise HTTPException(503, str(exc))
+        except ValueError as exc:
+            raise HTTPException(422, str(exc))
+        return {"job_id": job_id, "note": retro.SCORE_NOTE}
+
+    @app.get("/api/retro/jobs/{job_id}")
+    def retro_get(job_id: int):
+        try:
+            return jobs.result(job_id)
+        except KeyError:
+            raise HTTPException(404, "Job not found")
+
+    @app.post("/api/retro/jobs/{job_id}/cancel")
+    def retro_cancel(job_id: int):
+        return {"cancelled": jobs.cancel(job_id)}
+
+    @app.get("/api/retro/jobs/{job_id}/log", response_class=PlainTextResponse)
+    def retro_log(job_id: int):
+        with db.session() as s:
+            j = s.get(Job, job_id)
+            if j is None or not j.log_path or not Path(j.log_path).is_file():
+                raise HTTPException(404, "No log")
+            return Path(j.log_path).read_text(errors="replace")[-20000:]
+
+    # ---- reports ------------------------------------------------------------------------
+    @app.post("/api/report")
+    def report(compounds: list[ScreenIn], format: str = "html"):
+        import datetime as dt
+        with db.session() as s:
+            items = [_screen_one(s, c.smiles, c.name, c.cas, c.source_identifier) for c in compounds]
+        now = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        overall = reports.overall_label(items)
+        if format == "csv":
+            return PlainTextResponse(reports.build_csv(items), media_type="text/csv")
+        if format == "html":
+            return HTMLResponse(reports.build_html(compounds=items, overall=overall, generated_at=now))
+        raise HTTPException(400, "format must be html or csv (PDF is not implemented)")
+
+    # ---- settings / privacy -------------------------------------------------------------
+    @app.get("/api/settings")
+    def get_settings_api():
+        return {"local_only": settings.local_only, "external_search_enabled": settings.external_search_enabled,
+                "api_key_configured": bool(get_api_key()), "search_provider": settings.search_provider}
+
+    @app.post("/api/settings")
+    def set_settings(body: SettingsIn):
+        changes = {k: v for k, v in body.model_dump().items() if v is not None}
+        for k, v in changes.items():
+            setattr(settings, k, v)
+            with db.session() as s:
+                s.merge(Setting(key=k, value="true" if v else "false"))
+        if changes:
+            db.audit("settings_changed", changes)
+        return get_settings_api()
+
+    @app.get("/api/audit")
+    def audit():
+        with db.session() as s:
+            return [dict(at=a.at.isoformat(), action=a.action, detail=json.loads(a.detail_json))
+                    for a in s.scalars(select(AuditLog).order_by(AuditLog.id.desc()).limit(200))]
+
+    @app.delete("/api/cache")
+    def clear_cache():
+        with db.session() as s:
+            for row in s.scalars(select(Setting).where(Setting.key.like("evcache:%"))).all():
+                s.delete(row)
+        db.audit("cache_cleared", {})
+        return {"ok": True}
+
+    # static UI, if built
+    ui = Path(__file__).resolve().parents[2] / "frontend" / "dist"
+    if ui.is_dir():
+        from fastapi.staticfiles import StaticFiles
+        app.mount("/", StaticFiles(directory=ui, html=True), name="ui")
+    return app
+
+
+def hardware_info() -> dict:
+    info = {"platform": platform.platform(), "python": platform.python_version(), "gpu": None}
+    smi = shutil.which("nvidia-smi")
+    if smi:
+        try:
+            out = subprocess.run([smi, "--query-gpu=name,memory.total,driver_version", "--format=csv,noheader"],
+                                 capture_output=True, text=True, timeout=5)
+            info["gpu"] = out.stdout.strip() or None
+        except Exception:
+            pass
+    return info
