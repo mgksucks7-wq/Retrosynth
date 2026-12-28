@@ -10,7 +10,7 @@
 | HTML / CSV reports | yes | yes (reproducible) | PDF **not implemented** |
 | AiZynthFinder adapter | yes | diagnostics only | real search/cancel test **skipped** (engine absent) |
 | Install / doctor / launch scripts | yes | syntax + doctor on bare box | **not run on Pop!_OS** |
-| Web UI | first version | built/smoke only | see frontend/ |
+| Web UI | first version | built + manual headless smoke test | route tree rendering unverified against real engine output |
 | Alembic migrations | no | - | simple version table |
 | ASKCOS / LARC | no | - | not evaluated |
 | OS keyring storage UI | partial | no | read path implemented |

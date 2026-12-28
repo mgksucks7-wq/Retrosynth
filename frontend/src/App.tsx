@@ -1,0 +1,188 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { api, NOT_LEGAL } from "./api";
+
+type Tab = "dashboard" | "molecule" | "retro" | "screen" | "evidence" | "data" | "settings";
+const TABS: [Tab, string][] = [["dashboard", "Dashboard"], ["molecule", "Molecule"], ["retro", "Retrosynthesis"],
+  ["screen", "Screening"], ["evidence", "Evidence"], ["data", "Data"], ["settings", "Settings"]];
+
+function Err({ e }: { e: string | null }) { return e ? <div className="warn"><pre>{e}</pre></div> : null; }
+
+export default function App() {
+  const [tab, setTab] = useState<Tab>("dashboard");
+  const [status, setStatus] = useState<any>(null);
+  const [smiles, setSmiles] = useState("CC(=O)Oc1ccccc1C(=O)O");
+  const refresh = useCallback(() => api("/api/status").then(setStatus).catch(() => setStatus(null)), []);
+  useEffect(() => { refresh(); }, [refresh]);
+  return (<>
+    <header><strong>Retrosynth</strong>
+      <span className="tag">{status ? (status.local_only ? "LOCAL-ONLY" : "external allowed") : "API offline"}</span>
+      <nav>{TABS.map(([k, l]) => <button key={k} className={tab === k ? "on" : ""} onClick={() => setTab(k)}>{l}</button>)}</nav>
+    </header>
+    <main>
+      <div className="banner">{NOT_LEGAL} Route suggestions require expert validation.</div>
+      {!status && <div className="warn">Cannot reach the local API. Start it with scripts/launch.sh.</div>}
+      {tab === "dashboard" && <Dashboard status={status} refresh={refresh} />}
+      {tab === "molecule" && <Molecule smiles={smiles} setSmiles={setSmiles} />}
+      {tab === "retro" && <Retro smiles={smiles} setSmiles={setSmiles} status={status} />}
+      {tab === "screen" && <Screen smiles={smiles} setSmiles={setSmiles} />}
+      {tab === "evidence" && <Evidence status={status} />}
+      {tab === "data" && <DataTab onChange={refresh} />}
+      {tab === "settings" && <SettingsTab onChange={refresh} />}
+    </main></>);
+}
+
+function Dashboard({ status, refresh }: { status: any; refresh: () => void }) {
+  if (!status) return null;
+  const r = status.retrosynthesis;
+  return (<section><h2>Dashboard</h2>
+    <button onClick={refresh}>Re-check</button>
+    {status.warnings.map((w: string, i: number) => <div className="warn" key={i}>{w}</div>)}
+    <table><tbody>
+      <tr><th>Version</th><td>{status.version}</td></tr>
+      <tr><th>Mode</th><td>{status.local_only ? "Local-only (no external requests)" : "External requests allowed"}</td></tr>
+      <tr><th>Reference records</th><td>{status.reference_records}</td></tr>
+      <tr><th>Retrosynthesis backend</th><td>{r.ready ? "files present (run a test search to confirm)" : "NOT ready"}; engine {r.engine_version ?? "not installed"}</td></tr>
+      <tr><th>GPU</th><td>{status.hardware.gpu ?? "none detected"}</td></tr>
+      <tr><th>Data folder</th><td>{status.data_home}</td></tr>
+    </tbody></table></section>);
+}
+
+function Molecule({ smiles, setSmiles }: any) {
+  const [res, setRes] = useState<any>(null); const [err, setErr] = useState<string | null>(null);
+  const [saved, setSaved] = useState<string | null>(null);
+  const run = (save: boolean) => { setErr(null); setSaved(null);
+    api("/api/molecule/validate", { json: { smiles, save } }).then((r) => { setRes(r); if (r.compound_id) setSaved(`Saved as compound #${r.compound_id}`); }).catch((e) => setErr(e.message)); };
+  const upload = (f?: File) => { if (!f) return; const fd = new FormData(); fd.append("file", f);
+    api("/api/molecule/import", { method: "POST", body: fd }).then((r) => setRes({ import: r })).catch((e) => setErr(e.message)); };
+  return (<section><h2>Molecule workspace</h2>
+    <label>SMILES<textarea rows={2} value={smiles} onChange={(e) => setSmiles(e.target.value)} /></label>
+    <p><button onClick={() => run(false)}>Validate</button> <button onClick={() => run(true)}>Validate and save</button>{" "}
+      <label>Import SDF/MOL/CSV/SMI <input type="file" accept=".sdf,.sd,.mol,.csv,.smi,.txt" onChange={(e) => upload(e.target.files?.[0])} /></label></p>
+    <Err e={err} />{saved && <div className="banner">{saved}</div>}
+    {res && !res.import && (res.valid ? <><div dangerouslySetInnerHTML={{ __html: res.svg ?? "" }} />
+      <table><tbody>{[["Canonical SMILES", res.canonical_smiles], ["Formula", res.formula], ["Mol. weight", res.mol_weight], ["InChIKey", res.inchikey]]
+        .map(([k, v]) => <tr key={k as string}><th>{k}</th><td>{String(v)}</td></tr>)}</tbody></table>
+      {res.normalization_changes.length > 0 && <div className="banner">Normalization (shown, not applied):<ul>{res.normalization_changes.map((c: string) => <li key={c}>{c}</li>)}</ul></div>}</>
+      : <div className="warn">Invalid structure: {res.error}</div>)}
+    {res?.import && <table><thead><tr><th>#</th><th>Valid</th><th>Canonical SMILES / error</th><th>InChIKey</th></tr></thead><tbody>
+      {res.import.records.map((r: any, i: number) => <tr key={i}><td>{i + 1}</td><td>{r.valid ? "yes" : "no"}</td><td>{r.canonical_smiles ?? r.error}</td><td>{r.inchikey}</td></tr>)}</tbody></table>}
+  </section>);
+}
+
+function Tree({ node }: { node: any }) {
+  if (!node) return null;
+  return (<li>{node.type === "mol" ? <code>{node.smiles}</code> : <em>reaction {node.metadata?.classification ?? ""}</em>}
+    {node.in_stock !== undefined && <span> {node.in_stock ? "(in stock)" : "(not in stock)"}</span>}
+    {node.children?.length > 0 && <ul className="tree">{node.children.map((c: any, i: number) => <Tree key={i} node={c} />)}</ul>}</li>);
+}
+
+function Retro({ smiles, setSmiles, status }: any) {
+  const [limits, setLimits] = useState({ iteration_limit: 100, time_limit: 120, max_transforms: 6 });
+  const [job, setJob] = useState<any>(null); const [err, setErr] = useState<string | null>(null);
+  const [diag, setDiag] = useState<any>(null); const [log, setLog] = useState(""); const timer = useRef<number>();
+  const poll = (id: number) => { api(`/api/retro/jobs/${id}`).then((j) => { setJob(j);
+      if (j.status === "running" || j.status === "queued") timer.current = window.setTimeout(() => poll(id), 2000);
+      else api(`/api/retro/jobs/${id}/log`).then(setLog).catch(() => {}); }).catch((e) => setErr(e.message)); };
+  useEffect(() => () => window.clearTimeout(timer.current), []);
+  const start = () => { setErr(null); setJob(null); setLog("");
+    api("/api/retro/jobs", { json: { smiles, ...limits } }).then((r) => poll(r.job_id)).catch((e) => setErr(e.message)); };
+  const cancel = () => job && api(`/api/retro/jobs/${job.id}/cancel`, { method: "POST" }).then(() => poll(job.id));
+  const rows = job?.result?.rows ?? [];
+  return (<section><h2>Retrosynthesis</h2>
+    <div className="banner">Route scores are model-derived heuristics (neural policy + stock availability), not experimental confidence. Suggestions require expert validation. This tool does not optimize routes around chemical controls.</div>
+    {status && !status.retrosynthesis.ready && <div className="warn">Backend not ready, so no routes can be produced: {status.retrosynthesis.messages.join(" ")}</div>}
+    <label>Target SMILES<input value={smiles} onChange={(e) => setSmiles(e.target.value)} /></label>
+    <p>{(["iteration_limit", "time_limit", "max_transforms"] as const).map((k) => <label key={k} style={{ marginRight: "1rem" }}>{k}{" "}
+      <input style={{ width: "6rem" }} type="number" value={limits[k]} onChange={(e) => setLimits({ ...limits, [k]: Number(e.target.value) })} /></label>)}</p>
+    <button onClick={start}>Run search</button> <button onClick={cancel} disabled={!job || !["running", "queued"].includes(job.status)}>Cancel</button>{" "}
+    <button onClick={() => api("/api/diagnostics/retrosynthesis").then(setDiag).catch((e) => setErr(e.message))}>Run diagnostics</button>
+    <Err e={err} />{diag && <pre>{JSON.stringify(diag, null, 2)}</pre>}
+    {job && <p>Job #{job.id}: <span className="tag">{job.status}</span> {job.error}</p>}
+    {job?.status === "running" && <p>Searching... (progress is not reported by the engine; see log when finished)</p>}
+    {job?.status === "done" && rows.length === 0 && <p>The engine finished but returned no rows.</p>}
+    {rows.map((r: any, i: number) => <div key={i}><p>Solved: {String(r.is_solved)}; routes: {r.number_of_routes}; top score: {r.top_score}; search time: {Math.round(r.search_time)}s</p>
+      {(r.trees ?? []).map((t: any, j: number) => <details key={j}><summary>Route {j + 1}</summary><ul className="tree"><Tree node={t} /></ul></details>)}</div>)}
+    {job?.result && <details><summary>Raw engine output and configuration</summary><pre>{JSON.stringify({ config: job.config, rows }, null, 2)}</pre></details>}
+    {log && <details><summary>Job log</summary><pre>{log}</pre></details>}
+  </section>);
+}
+
+const LABEL: Record<string, string> = { listed: "LISTED", possible_match: "POSSIBLE MATCH", conflicting_records: "CONFLICTING", unknown: "UNKNOWN", no_exact_match: "NO EXACT MATCH" };
+function Screen({ smiles, setSmiles }: any) {
+  const [name, setName] = useState(""); const [cas, setCas] = useState("");
+  const [res, setRes] = useState<any>(null); const [err, setErr] = useState<string | null>(null);
+  const go = () => { setErr(null); api("/api/screen", { json: { smiles, name: name || null, cas: cas || null } }).then(setRes).catch((e) => setErr(e.message)); };
+  const report = (fmt: string) => api(`/api/report?format=${fmt}`, { json: [{ smiles, name: name || null, cas: cas || null }] }).then((t) => {
+    const url = URL.createObjectURL(new Blob([t], { type: fmt === "csv" ? "text/csv" : "text/html" }));
+    const a = document.createElement("a"); a.href = url; a.download = `screening-report.${fmt}`; a.click(); URL.revokeObjectURL(url); }).catch((e) => setErr(e.message));
+  return (<section><h2>Hazard and regulatory screening</h2>
+    <label>SMILES<input value={smiles} onChange={(e) => setSmiles(e.target.value)} /></label>
+    <label>Name (optional, name-only matches are never "listed")<input value={name} onChange={(e) => setName(e.target.value)} /></label>
+    <label>CAS (optional)<input value={cas} onChange={(e) => setCas(e.target.value)} /></label>
+    <p><button onClick={go}>Screen</button> <button onClick={() => report("html")}>Export HTML</button> <button onClick={() => report("csv")}>Export CSV</button></p>
+    <Err e={err} />
+    {res && <><div className="banner"><span className="tag">{LABEL[res.screen.status]}</span> {res.screen.label}</div>
+      <div className="warn">Overall: {res.overall}</div>
+      {res.screen.reasons.map((r: string) => <p key={r}>{r}</p>)}
+      {res.screen.matches.length > 0 && <table><thead><tr><th>Match</th><th>Category</th><th>Classification</th><th>Source</th><th>Jurisdiction</th><th>Published / retrieved</th><th>Evidence</th></tr></thead><tbody>
+        {res.screen.matches.map((m: any) => <tr key={m.record_id + m.kind}><td>{m.kind}{m.is_sample && " (SAMPLE DATA)"}</td><td>{m.category}</td><td>{m.classification}</td>
+          <td><a href={m.source_url} target="_blank" rel="noopener noreferrer">{m.source}</a></td><td>{m.jurisdiction}</td><td>{m.publication_date ?? "?"} / {m.retrieval_date}</td><td>{m.evidence_quality}</td></tr>)}</tbody></table>}
+      <p><button onClick={() => { const note = prompt("Reviewer note") ?? ""; api(`/api/screen/${res.screening_id}/review`, { method: "POST", body: new URLSearchParams({ note }) }).then(() => alert("Review recorded in audit log")); }}>Mark reviewed</button>{" "}
+        <small>Review does not turn a flagged or unresolved result into clearance.</small></p></>}
+  </section>);
+}
+
+function Evidence({ status }: any) {
+  const [q, setQ] = useState(""); const [prev, setPrev] = useState<any>(null);
+  const [items, setItems] = useState<any[]>([]); const [err, setErr] = useState<string | null>(null);
+  const load = () => api("/api/evidence").then(setItems).catch(() => {});
+  useEffect(() => { load(); }, []);
+  const preview = () => { setErr(null); api("/api/evidence/preview", { json: { query: q } }).then(setPrev).catch((e) => setErr(e.message)); };
+  const send = (refresh: boolean) => { setErr(null); api("/api/evidence/search", { json: { query: q, confirmed: true, refresh } }).then(() => { setPrev(null); load(); }).catch((e) => setErr(e.message)); };
+  return (<section><h2>Live evidence lookup</h2>
+    {status?.local_only && <div className="warn">Local-only mode is on: no external search will run. Change it in Settings.</div>}
+    <label>Query<input value={q} onChange={(e) => setQ(e.target.value)} placeholder="e.g. compound name regulatory status" /></label>
+    <p><button onClick={preview} disabled={q.length < 2}>Review what will be sent</button></p><Err e={err} />
+    {prev && <div className="banner"><strong>This will leave your machine:</strong> {prev.sends}<p>
+      <button onClick={() => send(false)}>Confirm and search</button> <button onClick={() => send(true)}>Confirm and refresh (skip cache)</button> <button onClick={() => setPrev(null)}>Cancel</button></p></div>}
+    <p>Snippets are leads, not evidence. Open the source and confirm identity and status.</p>
+    <table><thead><tr><th>Result</th><th>Domain</th><th>Official allowlist</th><th>Retrieved</th></tr></thead><tbody>
+      {items.length === 0 && <tr><td colSpan={4}>No saved evidence.</td></tr>}
+      {items.map((e, i) => <tr key={i}><td><a href={e.url} target="_blank" rel="noopener noreferrer">{e.title || e.url}</a><br /><small>{e.snippet}</small><br /><small>query: {e.query}</small></td>
+        <td>{e.domain}</td><td>{e.official ? "yes" : "no"}</td><td>{e.retrieved_at}{e.stale && <span className="tag"> STALE</span>}</td></tr>)}</tbody></table></section>);
+}
+
+function DataTab({ onChange }: { onChange: () => void }) {
+  const [snaps, setSnaps] = useState<any[]>([]); const [label, setLabel] = useState(""); const [sample, setSample] = useState(false);
+  const [msg, setMsg] = useState<string | null>(null); const [err, setErr] = useState<string | null>(null);
+  const load = () => api("/api/reference/snapshots").then(setSnaps);
+  useEffect(() => { load(); }, []);
+  const upload = (f?: File) => { if (!f) return; setErr(null); setMsg(null);
+    const fd = new FormData(); fd.append("file", f); fd.append("label", label || f.name); fd.append("is_sample", String(sample));
+    api("/api/reference/import", { method: "POST", body: fd }).then((r) => { setMsg(`Imported ${r.accepted} records`); load(); onChange(); }).catch((e) => setErr(e.message)); };
+  const toggle = (s: any) => api(`/api/reference/snapshots/${s.id}/active?active=${!s.active}`, { method: "POST" }).then(() => { load(); onChange(); });
+  return (<section><h2>Reference data</h2>
+    <div className="banner">No regulatory data ships with this app. Import only official, citable sources with full provenance (see data/templates/). Imports are all-or-nothing.</div>
+    <label>Label<input value={label} onChange={(e) => setLabel(e.target.value)} /></label>
+    <label><input type="checkbox" style={{ width: "auto" }} checked={sample} onChange={(e) => setSample(e.target.checked)} /> This is sample/test data (not regulatory)</label>
+    <p><input type="file" accept=".csv,.json" onChange={(e) => upload(e.target.files?.[0])} /></p>{msg && <div className="banner">{msg}</div>}<Err e={err} />
+    <table><thead><tr><th>#</th><th>Label</th><th>File</th><th>SHA-256</th><th>Records</th><th>Sample</th><th>Active</th></tr></thead><tbody>
+      {snaps.length === 0 && <tr><td colSpan={7}>No reference data. Screening will report UNKNOWN.</td></tr>}
+      {snaps.map((s) => <tr key={s.id}><td>{s.id}</td><td>{s.label}</td><td>{s.source_file}</td><td><small>{s.sha256.slice(0, 16)}...</small></td><td>{s.record_count}</td><td>{s.is_sample ? "SAMPLE" : "no"}</td>
+        <td><button onClick={() => toggle(s)}>{s.active ? "Active - roll back" : "Inactive - restore"}</button></td></tr>)}</tbody></table></section>);
+}
+
+function SettingsTab({ onChange }: { onChange: () => void }) {
+  const [s, setS] = useState<any>(null); const [audit, setAudit] = useState<any[]>([]);
+  const load = () => { api("/api/settings").then(setS); api("/api/audit").then(setAudit); };
+  useEffect(load, []);
+  const set = (patch: any) => api("/api/settings", { json: patch }).then(() => { load(); onChange(); });
+  if (!s) return null;
+  return (<section><h2>Settings and privacy</h2>
+    <p><label><input type="checkbox" style={{ width: "auto" }} checked={s.local_only} onChange={(e) => set({ local_only: e.target.checked })} /> Local-only mode (no external requests)</label></p>
+    <p><label><input type="checkbox" style={{ width: "auto" }} checked={s.external_search_enabled} onChange={(e) => set({ external_search_enabled: e.target.checked })} /> Enable external evidence search ({s.search_provider})</label></p>
+    <p>Search API key: {s.api_key_configured ? "configured" : "not configured"} (store it in the OS keyring or RETROSYNTH_SEARCH_API_KEY; the UI never handles the key).</p>
+    <p>Telemetry: none. Nothing is uploaded automatically.</p>
+    <button onClick={() => api("/api/cache", { method: "DELETE" }).then(load)}>Clear search cache</button>
+    <h3>Audit log</h3><table><tbody>{audit.map((a, i) => <tr key={i}><td>{a.at}</td><td>{a.action}</td><td><small>{JSON.stringify(a.detail)}</small></td></tr>)}</tbody></table></section>);
+}
