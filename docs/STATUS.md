@@ -17,7 +17,7 @@
 | ASKCOS / LARC | no | - | not evaluated; licensing/model requirements need research |
 | OS keyring storage UI | yes | keyring write/error API tests; frontend build | key is sent only to local API, stored by OS keyring, never returned or audited |
 | Schema migration framework | yes | Alembic v1-to-current upgrade test verifies preserved jobs and an owner-only pre-migration SQLite backup; fresh DB stamping tested | Production DB migrated to schema v2 with all 5 jobs preserved; pre-migration backup is `/home/johnapple/MolecularAI/retrosynth.pre-migration-20261229T224556.756052Z.sqlite3` |
-| Manual database backup | yes | Temporary-database tests verify copied rows, SQLite integrity, owner-only permissions, same-file refusal, and no-overwrite behavior | Run `./.venv/bin/python scripts/backup_database.py`; restore is not implemented |
+| Manual database backup / copy-restore | yes | Temporary-database tests verify backup and restore-to-new-file, SQLite integrity, preserved rows, owner-only permissions, same-file refusal, and no-overwrite behavior | Run `./.venv/bin/python scripts/backup_database.py`; in-place restore and recovery testing remain unavailable |
 | Per-launch API token | yes | token-required/rejection/rotation tests | random in-memory token per app start; no-store session endpoint; frontend keeps it only in memory |
 | CI | yes | workflow added; not run on GitHub | Python 3.12 tests and Node 20 build |
 | ZIP release | yes | Source-only `retrosynth-0.2.0.zip` generated from committed HEAD | Excludes model assets, databases, secrets, and generated frontend build |

@@ -20,5 +20,5 @@
   protect API requests.
 * **Reports:** HTML and CSV screening/route reports and JSON reports are available. The UI can open
   HTML in the browser print dialog for Save as PDF; the API does not generate PDF files.
-* **Limits:** no local LLM, route-graph visualization library, database restore workflow, or multi-user
+* **Limits:** no local LLM, route-graph visualization library, in-place database restore workflow, or multi-user
   task queue is implemented.

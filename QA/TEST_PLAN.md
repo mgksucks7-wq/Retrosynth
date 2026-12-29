@@ -53,4 +53,4 @@ reports, offline/GPU behavior, privacy, installation and the benign end-to-end w
 - Distinguish MISSING from BLOCKED and UNVERIFIED; do not treat unavailable official data as negative evidence.
 - Any unresolved/unknown/conflicting screen remains non-clearance; sample records remain labeled synthetic.
 - Final readiness cannot be RELEASE READY while core route usefulness, official source data, report/PDF capture,
-  backup/restore or required end-to-end items remain unverified or incomplete.
+  live database recovery or required end-to-end items remain unverified or incomplete.

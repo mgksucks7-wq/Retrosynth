@@ -57,7 +57,7 @@ backend/app/
   reports.py         HTML (Jinja2, autoescape), CSV, and JSON report data
   main.py            FastAPI app, Host/Origin checks, all /api routes
 frontend/            React + TS + Vite single-page UI (builds to frontend/dist, served by FastAPI)
-tests/               pytest (101 passed, 1 skipped in the current test environment; see reports/TEST_REPORT.md)
+tests/               pytest (102 passed, 1 skipped in the current test environment; see reports/TEST_REPORT.md)
 scripts/             install, download_models, doctor, launch, clickable desktop entry, uninstall, freeze
 docs/                ADR-001, STATUS, INSTALL, TROUBLESHOOTING, LICENSES, EVIDENCE
 reports/             TEST_REPORT.md
@@ -93,11 +93,11 @@ Alembic; all 5 jobs were preserved, and it still contains no projects or referen
 `/home/johnapple/MolecularAI/retrosynth.pre-migration-20261229T224556.756052Z.sqlite3`.
 
 **Not done:**
-- Database restore workflow, corruption recovery, and interrupted-update recovery. A manual integrity-checked SQLite backup command is implemented and tested; no restore operation has been performed.
+- In-place database restore, corruption recovery, and interrupted-update recovery. The manual CLI can copy a verified backup to a new file without touching the live database.
 - ASKCOS / LARC integration (not evaluated). Graph library for routes (UI uses a nested list).
 - Project JSON download/import round-trip is not automated; JSON export currently acts as a backup, not an import format.
 - GitHub Actions workflow has been added but not observed running on GitHub; the acceptance table and source-only ZIP exist, but the release remains NOT READY because documented acceptance gaps remain.
-- Local LLM, database restore, identity lookup by CAS, and live research evidence linked to reports.
+- Local LLM, in-place database restore, identity lookup by CAS, and live research evidence linked to reports.
 
 **Still not verified end-to-end:**
 - Full environment removal by `uninstall.sh` (only its safe cancellation path was exercised).
@@ -178,7 +178,7 @@ or `frontend/dist`. Add a test for any change to screening, privacy guards or re
 | 2026-12-29 | Copilot (Copilot SDK in VS Code) | Corrected Host-header parsing so bracketed foreign hosts and malformed Origin values are rejected; added regression coverage and recorded source-based safety findings. | backend/app/main.py, tests/test_evidence_api_reports.py, reports/SAFETY_AUDIT.md, AI_HANDOFF.md | Focused Host/Origin regression passed; full-suite result is recorded in reports/TEST_REPORT.md. |
 | 2026-12-29 | Copilot (Copilot SDK in VS Code) | Replaced generic license notes with installed/lockfile package metadata and added the requested 14-criterion acceptance table with explicit evidence and limitations. | docs/LICENSES.md, reports/ACCEPTANCE.md, AI_HANDOFF.md | Documentation-only update; full backend and frontend results are recorded in reports/TEST_REPORT.md. |
 | 2026-12-29 | Copilot (Copilot SDK in VS Code) | Generated and checked the source-only `retrosynth-0.2.0.zip` from committed HEAD; documented the archive location and excluded asset classes. | reports/ACCEPTANCE.md, docs/LOCAL_PATHS.md, docs/STATUS.md, AI_HANDOFF.md | Archive includes acceptance/license/safety reports and excludes DB, model, secret-key, and frontend build entries. |
-| 2026-12-29 | Copilot (Copilot SDK in VS Code) | Added a manual SQLite backup CLI using the online backup API, restrictive file permissions, integrity checks, and no-overwrite semantics; reused it for migration backups. | backend/app/db.py, scripts/backup_database.py, tests/test_db_backup.py, docs, QA, AI_HANDOFF.md | Focused backup/migration tests: 5 passed; full backend: 101 passed, 1 skipped; frontend build passed. No production backup was created by the CLI. |
+| 2026-12-29 | Copilot (Copilot SDK in VS Code) | Added manual SQLite backup and restore-to-new-file CLI options using the online backup API, restrictive file permissions, integrity checks, and no-overwrite semantics; reused the helper for migration backups. | backend/app/db.py, scripts/backup_database.py, tests/test_db_backup.py, docs, QA, AI_HANDOFF.md | Focused backup/migration tests: 6 passed; full backend: 102 passed, 1 skipped; frontend build passed. No production backup or restore was performed by the CLI. |
 
 ## 11. Error log (append newest at the bottom; never delete, mark `fixed`)
 | Date | Author | What you tried | Exact error / symptom | Cause / status |

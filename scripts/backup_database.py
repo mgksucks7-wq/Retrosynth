@@ -20,22 +20,32 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source", type=Path, default=settings.db_path,
                         help=f"SQLite database to back up (default: {settings.db_path})")
+    parser.add_argument("--restore", type=Path, metavar="BACKUP",
+                        help="copy a backup to a new database file instead of creating a backup")
     parser.add_argument("--output", type=Path,
-                        help="Backup destination; must not already exist")
+                        help="Destination file; required with --restore and must not already exist")
     args = parser.parse_args()
 
-    source = args.source.expanduser()
-    if args.output:
+    if args.restore:
+        if not args.output:
+            parser.error("--output is required with --restore; existing files are never replaced")
+        source = args.restore.expanduser()
         destination = args.output.expanduser()
+        action = "Verified database copy restored to"
     else:
-        stamp = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%S.%fZ")
-        destination = settings.home / "backups" / f"retrosynth-{stamp}.sqlite3"
+        source = args.source.expanduser()
+        if args.output:
+            destination = args.output.expanduser()
+        else:
+            stamp = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%S.%fZ")
+            destination = settings.home / "backups" / f"retrosynth-{stamp}.sqlite3"
+        action = "Verified SQLite backup created"
 
     try:
         backup = create_database_backup(source, destination)
     except (OSError, sqlite3.Error, ValueError) as exc:
-        parser.error(f"Could not create database backup: {exc}")
-    print(f"Verified SQLite backup created: {backup}")
+        parser.error(f"Could not copy database: {exc}")
+    print(f"{action}: {backup}")
     return 0
 
 
