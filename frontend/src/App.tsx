@@ -129,6 +129,20 @@ function Molecule({ smiles, setSmiles, projectId, setProjectId, openJob }: any) 
     const safeName = project.name.replace(/[^A-Za-z0-9._-]+/g, "_").replace(/^_+|_+$/g, "") || `project-${project.id}`;
     downloadBlob(blob, `${safeName}.json`);
   };
+  const importProject = (file?: File) => {
+    if (!file) return;
+    setErr(null); setProjectMessage("");
+    const form = new FormData();
+    form.append("file", file);
+    api("/api/projects/import", { method: "POST", body: form }).then((result) => {
+      setProjectId(String(result.id));
+      setProjectMessage(
+        `Imported ${result.imported_compounds} molecules to ${result.name}. ` +
+        `${result.search_history_not_restored} saved search entries were not restored.`
+      );
+      loadProjects();
+    }).catch((e) => setErr(e.message));
+  };
   const deleteProject = () => {
     if (!project || !window.confirm(`Delete project “${project.name}”? Saved molecule records will be preserved and left unassigned.`)) return;
     setErr(null);
@@ -148,6 +162,9 @@ function Molecule({ smiles, setSmiles, projectId, setProjectId, openJob }: any) 
       <p><small>Projects organize saved molecule records. Deleting a project preserves its records.</small></p>
       <label>Create project<input value={newProjectName} maxLength={200} onChange={(e) => setNewProjectName(e.target.value)} /></label>
       <button onClick={createProject} disabled={!newProjectName.trim()}>Create project</button>
+      <label>Import project JSON<input type="file" accept=".json,application/json"
+        onChange={(e) => { const file = e.target.files?.[0]; e.target.value = ""; importProject(file); }} /></label>
+      <p><small>Import restores saved molecule records only. Search history metadata is reported but searches are not recreated.</small></p>
       <label>Save to project      <select value={projectId} onChange={(e) => setProjectId(e.target.value)}>
         <option value="">No project (unassigned)</option>
         {projects.map((item) => <option key={item.id} value={item.id}>

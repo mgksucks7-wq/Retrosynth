@@ -5,7 +5,7 @@
 Generated: 2026-12-29  |  Pop!_OS 24.04  |  Python 3.12.16
 AiZynthFinder 4.4.1  |  NumPy 1.26.4  |  PyArrow 19.0.1  |  Node.js 20
 
-Backend: `./.venv/bin/pytest -q` -> **102 passed, 1 skipped** (8 third-party RDKit deprecation warnings; the real-engine test is separately run with the engine
+Backend: `./.venv/bin/pytest -q` -> **104 passed, 1 skipped** (8 third-party RDKit deprecation warnings; the real-engine test is separately run with the engine
 environment and model config available).
 The test suite passes, but the repository `.venv` is not a clean engine runtime: importing its installed PyArrow
 27.0.0 fails with `ImportError: pyarrow requires NumPy 2.0 or newer, found 1.26.4`. The AiZynthFinder environment
@@ -31,8 +31,9 @@ Offline name conversion: OPSIN 2.10.0 jar checksum verified and installed under 
 the API and browser UI converted `ethanol` and `aspirin` locally to RDKit-valid SMILES. Retrosynthesis now also
 resolves supported plaintext target names locally when submitted directly. Unsupported names return HTTP 422; no
 external lookup is made. The installer and doctor script syntax checks passed.
-Projects: API tests cover project creation, duplicate/blank-name rejection, saving and listing molecules, and
-deleting a project while preserving its saved records and route-job history; Alembic tests confirm v1-to-current
+Projects: API tests cover project creation, duplicate/blank-name rejection, saving and listing molecules, atomic
+project JSON molecule import (search history is reported but not recreated), and deleting a project while preserving
+its saved records and route-job history; Alembic tests confirm v1-to-current
 migration, preservation of existing jobs, a version-1 backup with mode `0600`, and current revision stamping for
 fresh databases. In the browser, an ibuprofen molecule and project were saved, a real
 search was run in that project, and the completed search was reopened from project history. The search displayed

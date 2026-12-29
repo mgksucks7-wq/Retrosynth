@@ -3,7 +3,7 @@
 | Area | Implemented | Tested here | Notes |
 |---|---|---|---|
 | RDKit validation, InChIKey, SVG, SDF/MOL/CSV import | yes | yes (unit) | normalization shown, never applied |
-| Saved-molecule projects and route history | yes | API lifecycle, job-link, deletion-preservation and v1-to-v2 migration tests; browser create/save and real search-history reopen smoke test | Projects organize molecules and searches, can export JSON, and can be deleted without deleting saved jobs or compounds; JSON import and browser download capture are not automated |
+| Saved-molecule projects and route history | yes | API lifecycle, job-link, deletion-preservation, JSON molecule import, and v1-to-v2 migration tests; browser create/save and real search-history reopen smoke test | Project JSON import restores validated molecule records atomically; exported search-history metadata is explicitly not recreated. Browser import flow and export/download capture are not manually tested |
 | Offline chemical-name to SMILES conversion | yes; OPSIN 2.10.0 plus local `aspirin` alias; no external query; target names auto-convert on search | API, resolver unit tests, real ethanol/aspirin conversion, direct-name search UI smoke test | Systematic/IUPAC names supported by OPSIN; not every common name. Verified MIT jar installed under `~/MolecularAI/tools/opsin` |
 | Screening statuses + labels | yes | yes (unit + API) | no-match always "not clearance"; supported categories include reproductive/developmental toxicity, irritation, sensitization, corrosivity, and environmental toxicity |
 | Reference import / snapshots / rollback | yes | yes | all-or-nothing on provenance errors |

@@ -6,7 +6,7 @@
 
 | Gate | Result | Evidence |
 |---|---|---|
-| Application build and backend regression | Pass | 102 passed, 1 expected default integration skip; frontend type-check/build passed |
+| Application build and backend regression | Pass | 104 passed, 1 expected default integration skip; frontend type-check/build passed |
 | Actual chemistry/retrosynthesis engine | Partial | Aspirin solved in direct CLI and ibuprofen rendered a real 3-step app route; route chemistry remains unvalidated and not all targets were rerun |
 | Screening behavior and safety wording | Pass for software logic | Synthetic-fixture tests cover exact/possible/conflict/unknown/no-match; no status implies safety or legal clearance |
 | Authoritative data coverage | Not met | No official hazard/regulatory dataset was supplied or imported; sample records are fabricated test data only |

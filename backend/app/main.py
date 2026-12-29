@@ -13,7 +13,7 @@ from urllib.parse import urlparse
 
 from fastapi import FastAPI, File, Form, HTTPException, Request, Response, UploadFile
 from fastapi.responses import JSONResponse, PlainTextResponse, HTMLResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 
@@ -53,6 +53,17 @@ class SmilesIn(BaseModel):
 
 class ProjectIn(BaseModel):
     name: str = Field(min_length=1, max_length=200)
+
+
+class ProjectImportCompoundIn(BaseModel):
+    name: str | None = Field(default=None, max_length=300)
+    smiles: str = Field(max_length=5000)
+
+
+class ProjectImportIn(BaseModel):
+    name: str = Field(min_length=1, max_length=200)
+    compounds: list[ProjectImportCompoundIn] = Field(min_length=1, max_length=250)
+    jobs: list[dict] = Field(default_factory=list, max_length=1000)
 
 
 class NameResolveIn(BaseModel):
@@ -221,6 +232,62 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
                     for job in jobs
                 ],
             }
+
+    @app.post("/api/projects/import")
+    async def import_project(file: UploadFile = File(...)):
+        data = await _read_upload_limited(file)
+        try:
+            payload = json.loads(data.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise HTTPException(400, "Project file must contain valid UTF-8 JSON.") from exc
+        try:
+            body = ProjectImportIn.model_validate(payload)
+        except ValidationError as exc:
+            raise HTTPException(
+                422,
+                {"message": "Invalid project export.", "errors": exc.errors(include_input=False)},
+            ) from exc
+
+        name = body.name.strip()
+        if not name:
+            raise HTTPException(422, "Project name cannot be blank.")
+        validated = []
+        for index, compound in enumerate(body.compounds, start=1):
+            record = chem.validate_smiles(compound.smiles)
+            if not record.valid:
+                raise HTTPException(422, f"Project compound {index} is invalid: {record.error}")
+            validated.append((compound.name, compound.smiles, record))
+
+        try:
+            with db.session() as s:
+                project = Project(name=name)
+                s.add(project)
+                s.flush()
+                for compound_name, input_smiles, record in validated:
+                    s.add(Compound(
+                        project_id=project.id,
+                        input_smiles=input_smiles,
+                        canonical_smiles=record.canonical_smiles,
+                        inchikey=record.inchikey,
+                        formula=record.formula,
+                        mol_weight=record.mol_weight,
+                        name=compound_name,
+                    ))
+                project_id = project.id
+        except IntegrityError as exc:
+            raise HTTPException(409, "A project with that name already exists.") from exc
+
+        db.audit("project_imported", {
+            "project_id": project_id,
+            "compound_count": len(validated),
+            "search_history_not_restored": len(body.jobs),
+        })
+        return {
+            "id": project_id,
+            "name": name,
+            "imported_compounds": len(validated),
+            "search_history_not_restored": len(body.jobs),
+        }
 
     @app.delete("/api/projects/{project_id}")
     def delete_project(project_id: int):

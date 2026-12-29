@@ -7,7 +7,7 @@ the repository's synthetic, explicitly non-regulatory sample CSV were used.
 
 | Check | Result |
 |---|---|
-| Backend regression | `./.venv/bin/pytest -q` — **102 passed, 1 skipped**, 8 third-party RDKit deprecation warnings. The default engine integration is skipped without its isolated config path. |
+| Backend regression | `./.venv/bin/pytest -q` — **104 passed, 1 skipped**, 8 third-party RDKit deprecation warnings. The default engine integration is skipped without its isolated config path. |
 | Real-engine integration | `AIZYNTH_CONFIG=/home/johnapple/MolecularAI/models/aizynthfinder/config.yml micromamba run -n retrosynth .venv/bin/pytest -q -m integration tests/test_retro_integration.py -k real_search_and_cancel` — **1 passed, 8 deselected**. |
 | Frontend | `micromamba run -p /tmp/retrosynth-node20 npm run build --prefix frontend` — TypeScript check and Vite production build passed (Vite 7.3.8). |
 | Dependencies | `pip check` reports no declared dependency conflicts, but importing repository `.venv` PyArrow 27.0.0 fails: `ImportError: pyarrow requires NumPy 2.0 or newer, found 1.26.4`. The AiZynthFinder environment uses locked PyArrow 19.0.1; its engine integration passed. |
@@ -24,6 +24,8 @@ files are rejected with HTTP 413 after reading only up to the 20 MiB cap plus on
 An earlier focused safety/route/migration batch passed **38 tests**.
 The synthetic source fixture was also imported through the default unchecked sample flag; reserved `.invalid` URLs
 and explicit sample markers automatically labeled the snapshot SAMPLE and remained marked in screening results.
+Project JSON import tests verify valid molecule restoration, explicit omission of search-history metadata, duplicate
+name rejection, and atomic rejection when any included SMILES is invalid.
 
 ## Host and runtime evidence
 

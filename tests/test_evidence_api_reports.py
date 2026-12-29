@@ -194,6 +194,48 @@ def test_project_molecule_lifecycle_preserves_records_when_project_deleted(clien
         assert job is not None and job.project_id is None
 
 
+def test_project_json_round_trip_imports_molecules_but_not_search_jobs(client):
+    original = client.post("/api/projects", json={"name": "Original project"}).json()
+    saved = client.post("/api/molecule/validate", json={
+        "smiles": "CCO", "name": "ethanol", "save": True, "project_id": original["id"],
+    })
+    assert saved.status_code == 200
+    exported = client.get(f"/api/projects/{original['id']}").json()
+    exported["name"] = "Imported project"
+    exported["jobs"] = [{"id": 99, "status": "done", "target": "CCO"}]
+    upload = {"file": ("project.json", json.dumps(exported), "application/json")}
+
+    imported = client.post("/api/projects/import", files=upload)
+
+    assert imported.status_code == 200
+    result = imported.json()
+    assert result["imported_compounds"] == 1
+    assert result["search_history_not_restored"] == 1
+    project = client.get(f"/api/projects/{result['id']}").json()
+    assert project["name"] == "Imported project"
+    assert len(project["compounds"]) == 1
+    assert project["compounds"][0]["smiles"] == "CCO"
+    assert project["jobs"] == []
+    assert any(a["action"] == "project_imported" for a in client.get("/api/audit").json())
+
+
+def test_project_import_rejects_duplicates_and_invalid_structures_atomically(client):
+    assert client.post("/api/projects", json={"name": "Existing"}).status_code == 200
+    duplicate_name = {"file": ("project.json", json.dumps({
+        "name": "Existing", "compounds": [{"smiles": "CCO"}],
+    }), "application/json")}
+    assert client.post("/api/projects/import", files=duplicate_name).status_code == 409
+
+    invalid_structure = {"file": ("project.json", json.dumps({
+        "name": "Must not be created",
+        "compounds": [{"smiles": "CCO"}, {"smiles": "C(C"}],
+    }), "application/json")}
+    assert client.post("/api/projects/import", files=invalid_structure).status_code == 422
+    assert [item["name"] for item in client.get("/api/projects").json()] == ["Existing"]
+    malformed_json = {"file": ("project.json", b"\xff", "application/json")}
+    assert client.post("/api/projects/import", files=malformed_json).status_code == 400
+
+
 def test_retro_search_can_be_associated_with_project(client, monkeypatch):
     project = client.post("/api/projects", json={"name": "Search history"}).json()
     seen = {}

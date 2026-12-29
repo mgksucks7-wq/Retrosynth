@@ -57,7 +57,7 @@ backend/app/
   reports.py         HTML (Jinja2, autoescape), CSV, and JSON report data
   main.py            FastAPI app, Host/Origin checks, all /api routes
 frontend/            React + TS + Vite single-page UI (builds to frontend/dist, served by FastAPI)
-tests/               pytest (102 passed, 1 skipped in the current test environment; see reports/TEST_REPORT.md)
+tests/               pytest (104 passed, 1 skipped in the current test environment; see reports/TEST_REPORT.md)
 scripts/             install, download_models, doctor, launch, clickable desktop entry, uninstall, freeze
 docs/                ADR-001, STATUS, INSTALL, TROUBLESHOOTING, LICENSES, EVIDENCE
 reports/             TEST_REPORT.md
@@ -95,7 +95,7 @@ Alembic; all 5 jobs were preserved, and it still contains no projects or referen
 **Not done:**
 - In-place database restore, corruption recovery, and interrupted-update recovery. The manual CLI can copy a verified backup to a new file without touching the live database.
 - ASKCOS / LARC integration (not evaluated). Graph library for routes (UI uses a nested list).
-- Project JSON download/import round-trip is not automated; JSON export currently acts as a backup, not an import format.
+- Project JSON API import now restores validated molecules into a new project; search history is not recreated, and the browser import flow is not manually tested.
 - GitHub Actions workflow has been added but not observed running on GitHub; the acceptance table and source-only ZIP exist, but the release remains NOT READY because documented acceptance gaps remain.
 - Local LLM, in-place database restore, identity lookup by CAS, and live research evidence linked to reports.
 
@@ -179,6 +179,7 @@ or `frontend/dist`. Add a test for any change to screening, privacy guards or re
 | 2026-12-29 | Copilot (Copilot SDK in VS Code) | Replaced generic license notes with installed/lockfile package metadata and added the requested 14-criterion acceptance table with explicit evidence and limitations. | docs/LICENSES.md, reports/ACCEPTANCE.md, AI_HANDOFF.md | Documentation-only update; full backend and frontend results are recorded in reports/TEST_REPORT.md. |
 | 2026-12-29 | Copilot (Copilot SDK in VS Code) | Generated and checked the source-only `retrosynth-0.2.0.zip` from committed HEAD; documented the archive location and excluded asset classes. | reports/ACCEPTANCE.md, docs/LOCAL_PATHS.md, docs/STATUS.md, AI_HANDOFF.md | Archive includes acceptance/license/safety reports and excludes DB, model, secret-key, and frontend build entries. |
 | 2026-12-29 | Copilot (Copilot SDK in VS Code) | Added manual SQLite backup and restore-to-new-file CLI options using the online backup API, restrictive file permissions, integrity checks, and no-overwrite semantics; reused the helper for migration backups. | backend/app/db.py, scripts/backup_database.py, tests/test_db_backup.py, docs, QA, AI_HANDOFF.md | Focused backup/migration tests: 6 passed; full backend: 102 passed, 1 skipped; frontend build passed. No production backup or restore was performed by the CLI. |
+| 2026-12-29 | Copilot (Copilot SDK in VS Code) | Added bounded, validated project JSON import that restores molecule records atomically and explicitly reports that search history is not recreated; exposed it in the molecule workspace. | backend/app/main.py, frontend/src/App.tsx, tests/test_evidence_api_reports.py, docs, QA, AI_HANDOFF.md | Project import regressions passed; latest full-suite and frontend results are recorded in reports/TEST_REPORT.md. |
 
 ## 11. Error log (append newest at the bottom; never delete, mark `fixed`)
 | Date | Author | What you tried | Exact error / symptom | Cause / status |
@@ -224,4 +225,7 @@ or `frontend/dist`. Add a test for any change to screening, privacy guards or re
 | 2026-12-29 | Copilot (Copilot SDK in VS Code) | Patch attempt to revise the QA test-results limitation wording | `Failed to find expected lines in /home/johnapple/retroisythn/retrosynth/QA/TEST_RESULTS.md:` | The phrase differed slightly from the assumed context; reread the exact paragraph and applied a narrower edit. |
 | 2026-12-29 | Copilot (Copilot SDK in VS Code) | Follow-up documentation patch used the prior test count | `Failed to find expected lines in /home/johnapple/retroisythn/retrosynth/reports/TEST_REPORT.md: Backend: \`./.venv/bin/pytest -q\` -> **98 passed, 1 skipped**` | The report had already been updated to 101 passed; no changes were lost. |
 
+| 2026-12-29 | Copilot (Copilot SDK in VS Code) | First attempt to insert project import tests into the project-lifecycle test | `Failed to find expected lines in /home/johnapple/retroisythn/retrosynth/tests/test_evidence_api_reports.py:` | The assumed assertions differed from the actual lifecycle test; re-read its end and inserted at the correct boundary. |
+| 2026-12-29 | Copilot (Copilot SDK in VS Code) | Attempt to append the project-test patch failure to the handoff log | `Failed to find expected lines in /home/johnapple/retroisythn/retrosynth/AI_HANDOFF.md:` | Context included rows not present in the file; inspected the actual final rows and retried with exact context. |
+| 2026-12-29 | Copilot (Copilot SDK in VS Code) | Second attempt to append the project-test patch failure using an incorrect preceding row | `Failed to find expected lines in /home/johnapple/retroisythn/retrosynth/AI_HANDOFF.md:` | The log rows lacked the assumed additional text; appended this record using only the stable template-row context. |
 Template row: `| YYYY-MM-DD | who | command or action | exact error text | cause; fixed / open / workaround |`
