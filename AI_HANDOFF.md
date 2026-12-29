@@ -53,30 +53,31 @@ backend/app/
   reports.py         HTML (Jinja2, autoescape) and CSV
   main.py            FastAPI app, Host/Origin checks, all /api routes
 frontend/            React + TS + Vite single-page UI (builds to frontend/dist, served by FastAPI)
-tests/               pytest (49 pass, 2 skipped on the installed target; see reports/TEST_REPORT.md)
+tests/               pytest (63 passed, 1 skipped in the current test environment; see reports/TEST_REPORT.md)
 scripts/             install, download_models, doctor, launch, uninstall, freeze
 docs/                ADR-001, STATUS, INSTALL, TROUBLESHOOTING, LICENSES, EVIDENCE
 reports/             TEST_REPORT.md
 ```
 Run tests: `pip install -r requirements-dev.txt && pytest`. Dev server: `python -m uvicorn backend.app.main:create_app --factory --port 8765`.
 
-## 4. State as of 2026-12-28
-Verified on Pop!_OS 24.04 with Python 3.12.16, GPU, and AiZynthFinder 4.4.1 installed; models/config are not
-downloaded. The Python lock installs cleanly, the frontend builds, and the local app starts. See `docs/STATUS.md`
-and `reports/TEST_REPORT.md`.
+## 4. State as of 2026-12-29
+Verified on Pop!_OS 24.04 with Python 3.12.16 and AiZynthFinder 4.4.1. The official public model/stock files are
+installed locally (about 754 MB); the AiZynthFinder code is MIT, but separate model/stock licensing could not be
+verified and those assets must not be redistributed. The adapter now explicitly selects configured stocks when it
+launches `aizynthcli`. A real aspirin search completes and parses, but returned an unsolved target-only tree
+(`is_solved=false`, zero steps); no aspirin synthesis route has been demonstrated. A real integration search and
+process-group cancellation test pass. The parser has also been checked against real output. The current lock pins
+PyArrow 19.0.1 for compatibility with NumPy 1.26.4. See `docs/STATUS.md` and `reports/TEST_REPORT.md`.
 
 **Not done:**
-- PDF export (API returns 400 for format=pdf). Alembic migrations (only `create_all` + version row).
+- Alembic migrations (only `create_all` + version row).
 - ASKCOS / LARC integration (not evaluated). Graph library for routes (UI uses a nested list).
-- API-key entry in the UI (key is read from OS keyring or `RETROSYNTH_SEARCH_API_KEY`; nothing writes the keyring).
-- Delete-project / export-project actions, projects UI (the `projects` table exists but is unused), per-reagent
-  screening of route intermediates (see Open questions).
-- A per-launch API auth token (only Host/Origin checks exist).
+- Delete-project / export-project actions and projects UI (the `projects` table exists but is unused).
+- GitHub Actions workflow has been added but not observed running on GitHub; full release archive/acceptance pass remains.
 
-**Written but never run:**
-- `download_models.sh`, `launch.sh`, `uninstall.sh` on real Pop!_OS.
-- The AiZynthFinder adapter against a real install. The integration test `test_real_search_and_cancel`
-  is skipped here. Treat `retro.parse_output` and the UI's `Tree` component as unverified.
+**Still not verified end-to-end:**
+- `launch.sh` and `uninstall.sh` on real Pop!_OS.
+- A useful retrosynthetic disconnection for aspirin or paracetamol; both returned unsolved target-only trees in observed runs.
 
 ## 5. Things that did NOT work / errors hit (so you do not repeat them)
 | What happened | Cause / status |
@@ -89,8 +90,9 @@ and `reports/TEST_REPORT.md`.
 | Session hit a usage limit mid-build (resets ~5:10pm ET) | Work resumed after reset; nothing was lost. |
 | UI smoke test timed out waiting for the UNKNOWN badge | Test bug: Playwright `has-text('Screen')` matched the "Screening" nav button. Fixed with `text-is('Screen')`. The app was fine. |
 | Browser console shows a 503 on the retrosynthesis page when nothing is installed | Intended behavior (refuses instead of faking routes), not a bug. |
-| WebFetch of AiZynthFinder docs: first attempt rate-limited; the config page did **not** describe `download_public_data` or the `config.yml` it writes | The real downloaded config shape remains UNVERIFIED. `retro._referenced_paths` now checks explicit model/path keys, bare file paths with model/stock suffixes, and bare stock strings; unit test covers missing files. Verify against a real downloaded config. |
+| WebFetch of AiZynthFinder docs: first attempt rate-limited; the config page did **not** describe `download_public_data` or the `config.yml` it writes | fixed/verified; the real config uses `expansion.uspto`, `expansion.ringbreaker`, `filter.uspto`, and `stock.zinc`; path detection and job config handling were tested against it. |
 | System Python here is 3.13 | AiZynthFinder 4.4.1 supports only Python 3.10-3.12, so it could not be installed under the system interpreter. The app environment now uses Python 3.12 (`environment.yml`). |
+| First live search produced a one-node unsolved tree even though the configured stock file existed | fixed for stock activation; `aizynthcli` requires explicit `--stocks` selection. `JobRunner` now passes configured stock names and the real integration test confirms `stock_info` includes `zinc`. The aspirin target still has no demonstrated retrosynthetic disconnection. |
 
 ## 6. Verified upstream facts (retrieved 2026-12, re-check before relying)
 - AiZynthFinder 4.4.1 (Dec 9, 2025), MIT license, Python >=3.10,<3.13, `pip install aizynthfinder[all]`.
@@ -99,7 +101,8 @@ and `reports/TEST_REPORT.md`.
   `output.json.gz`, readable with `pd.read_json(..., orient="table")`; columns include `target`, `is_solved`,
   `number_of_routes`, `top_score`, `search_time`, `trees`.
 - Search limits come from the config `search:` section: `iteration_limit` (100), `time_limit` (120 s),
-  `return_first`, `max_transforms` (6). The adapter copies the config per job and overrides only these.
+  `return_first`, `max_transforms` (6). The adapter copies the config per job, overrides only these, and passes
+  configured stock names with `--stocks`.
 - The public model/stock data have their own license terms. Check before redistributing.
 - Brave Search API: documented endpoint used in `evidence.py`; plans, limits and cost are the provider's.
   Not exercised against the real service.
@@ -109,15 +112,16 @@ and `reports/TEST_REPORT.md`.
    currently state that unlisted reagents were not screened.
 2. Which official sources will the owner import as reference data (and in what format)? None ship by default.
 3. Is the owner fine with the Brave provider, or do they prefer another documented API?
-4. Should PDF export use WeasyPrint (system libraries) or browser print-to-PDF?
+4. PDF implementation choice resolved: use browser print-to-PDF (no extra runtime/system dependencies). The UI presents the HTML report in a print dialog; direct API `format=pdf` remains unsupported.
 
 ## 8. Suggested next steps (in order)
-1. Review model/stock license terms, run `scripts/download_models.sh`, and check `scripts/doctor.sh`.
-2. Run a real search; compare the output with `parse_output` and `Tree`; fix both; un-skip/extend the integration test.
-3. Verify the downloaded `config.yml` shape and update `_referenced_paths` and `build_job_config` if needed.
-4. Add the keyring write path, projects UI, export/delete, and Alembic.
-5. Add CI running pytest.
-6. Keep `docs/STATUS.md` and `reports/TEST_REPORT.md` truthful after each change.
+1. Verify model/stock license terms before any redistribution; assets are already downloaded locally and excluded from Git.
+2. Investigate why benign targets produce no useful retrosynthetic disconnections; do not report an unsolved tree as a route.
+3. Verify real tree rendering in the UI and run `launch.sh` / `uninstall.sh` end-to-end.
+4. Add projects UI/history/export/delete and Alembic migrations.
+5. Investigate why benign targets produce no useful retrosynthetic disconnections, and verify real tree rendering in the UI.
+6. Evaluate ASKCOS/LARC licensing and model requirements without integrating until approved.
+7. Keep `docs/STATUS.md` and `reports/TEST_REPORT.md` truthful after each change.
 
 ## 9. Conventions
 Commit messages end with the attribution lines the session provides. Do not commit `.env`, keys, `*.sqlite3`,
@@ -133,6 +137,7 @@ or `frontend/dist`. Add a test for any change to screening, privacy guards or re
 | 2026-12-28 | Copilot (GPT-5.2) | Aligned installer/docs with Python 3.12, made the lock portable and index-compatible, fixed config path detection, and built the UI | scripts, requirements.lock, backend/app/retro.py, tests, docs, frontend build | fresh lock install passed; 49 passed, 2 skipped; Pop!_OS install, doctor, pip check, frontend/API smoke passed |
 | 2026-12-29 | Claude Sonnet 5.5 | Reviewed commit 29182c3 (Copilot): installer/lock/config-path fixes verified by the owner's machine run. Added a continuation prompt for other AIs. | docs/CONTINUE_BUILD_PROMPT.md, AI_HANDOFF.md | pytest 50 passed, 1 skipped in my sandbox (not the owner's machine); docs only |
 | 2026-12-29 | Claude Sonnet 5.5 | Added GitHub Copilot (VS Code) files: standing instructions and a `/build-retrosynth` agent prompt covering all remaining phases. File formats checked against current VS Code/GitHub docs; not yet run in Copilot. | .github/copilot-instructions.md, .github/prompts/build-retrosynth.prompt.md, AI_HANDOFF.md | docs only; pytest unchanged |
+| 2026-12-29 | Copilot (Copilot SDK in VS Code) | Added active stock selection, route screening/report API and UI status filter, PyArrow compatibility, OS keyring writes, browser print-to-PDF, per-launch API token, patched Vite tooling, and Python 3.12 CI; updated status records. | backend/app, frontend, requirements.txt, requirements.lock, tests, docs, .github/workflows/ci.yml, AI_HANDOFF.md | pytest 63 passed, 1 skipped; live engine integration 1 passed; isolated lock install/pip check passed; browser showed live unsolved aspirin tree and filtered route-compound status; frontend build/audit passed |
 
 ## 11. Error log (append newest at the bottom; never delete, mark `fixed`)
 | Date | Author | What you tried | Exact error / symptom | Cause / status |
@@ -145,6 +150,12 @@ or `frontend/dist`. Add a test for any change to screening, privacy guards or re
 | 2026-12-28 | Copilot (GPT-5.2) | `git push` to `origin/main` | `remote: Permission to mgksucks7-wq/retrosynth.git denied to johnnyboysksks; HTTP 403` | fixed; subsequent push succeeded |
 | 2026-12-28 | Copilot (GPT-5.2) | Inspect installed AiZynthFinder version with `aizynthfinder.__version__` | `AttributeError: module 'aizynthfinder' has no attribute '__version__'` | fixed; use `importlib.metadata.version("aizynthfinder")` |
 | 2026-12-28 | Copilot (GPT-5.2) | `micromamba create -p /tmp/retrosynth-node20 nodejs=20 npm` | `Could not solve for environment specs: npm =* * does not exist` | fixed; conda-forge's Node.js package already includes npm |
-| 2026-12-28 | Copilot (GPT-5.2) | `npm audit --prefix frontend` | `2 vulnerabilities (1 moderate, 1 critical)` in Vite/esbuild build tooling | open; production audit reports 0 vulnerabilities; proposed remediation is a Vite major upgrade |
+| 2026-12-28 | Copilot (GPT-5.2) | `npm audit --prefix frontend` | `2 vulnerabilities (1 moderate, 1 critical)` in Vite/esbuild build tooling | fixed by upgrading to Vite 7 and compatible React plugin; full audit now reports 0 vulnerabilities |
+| 2026-12-29 | Copilot (Copilot SDK in VS Code) | First live search through `JobRunner` with available stock files | Engine output contained only the root target (`is_solved=false`, `number_of_steps=0`) and the CLI invocation did not select a stock | fixed activation cause by passing configured names through `--stocks`; an aspirin synthesis route remains unverified. |
+| 2026-12-29 | Copilot (Copilot SDK in VS Code) | `micromamba run -n retrosynth python -m pytest ...` | `/home/johnapple/micromamba/envs/retrosynth/bin/python: No module named pytest` | pytest is development-only; tests run through repository `.venv` with engine path/config supplied for integration. |
+| 2026-12-29 | Copilot (Copilot SDK in VS Code) | `npm run build --prefix frontend` | `/bin/bash: line 1: npm: command not found` | host PATH has no npm; frontend build passed with the existing Node 20 Micromamba environment. |
+| 2026-12-29 | Copilot (Copilot SDK in VS Code) | Initial live integration assertion expected a stock target to be `is_solved=true` | `assert False is True` | expectation was invalid for an arbitrary target: AiZynthFinder reports stock availability separately and may still return an unsolved tree. Test now verifies selected-stock metadata, not fabricated route success. |
+| 2026-12-29 | Copilot (Copilot SDK in VS Code) | Clean-lock check through Micromamba initially reported packages already satisfied from `/home/johnapple/.local/lib/python3.12/site-packages` | Environment inherited user-site packages, so it was not isolated | reran in `/tmp/retrosynth-lock-venv2`; all locked packages installed and `pip check` passed with no broken requirements |
+| 2026-12-29 | Copilot (Copilot SDK in VS Code) | Test attempted to send a non-ASCII bearer token through HTTPX | `UnicodeEncodeError: 'ascii' codec can't encode character '\\U0001f512' in position 7: ordinal not in range(128)` | test input was invalid for HTTP headers; removed the non-ASCII case and retained byte-based constant-time token comparison |
 
 Template row: `| YYYY-MM-DD | who | command or action | exact error text | cause; fixed / open / workaround |`

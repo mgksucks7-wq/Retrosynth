@@ -1,0 +1,61 @@
+{
+  "data": [
+    {
+      "first_solution_iteration": 0,
+      "first_solution_time": 0,
+      "index": 0,
+      "is_solved": false,
+      "max_children": 0,
+      "max_transforms": 0,
+      "number_of_nodes": 1,
+      "number_of_precursors": 1,
+      "number_of_precursors_in_stock": 0,
+      "number_of_routes": 1,
+      "number_of_solved_routes": 0,
+      "number_of_steps": 0,
+      "policy_used_counts": {},
+      "precursors_availability": "zinc",
+      "precursors_in_stock": "",
+      "precursors_not_in_stock": "CC(=O)Oc1ccccc1C(=O)O",
+      "profiling": {
+        "expansion_calls": 1,
+        "iterations": 50,
+        "reactants_generations": 50
+      },
+      "search_time": 1.0083928108,
+      "stock_info": {
+        "CC(=O)Oc1ccccc1C(=O)O": [
+          "zinc"
+        ]
+      },
+      "target": "CC(=O)Oc1ccccc1C(=O)O",
+      "top_score": 0.0491006895,
+      "trees": [
+        {
+          "hide": false,
+          "in_stock": false,
+          "is_chemical": true,
+          "metadata": {
+            "created_at_iteration": 0,
+            "is_solved": false
+          },
+          "scores": {
+            "number of pre-cursors": 1,
+            "number of pre-cursors in stock": 0,
+            "number of reactions": 0,
+            "state score": 0.0491006895
+          },
+          "smiles": "CC(=O)Oc1ccccc1C(=O)O",
+          "type": "mol"
+        }
+      ]
+    }
+  ],
+  "schema": {
+    "fields": [],
+    "pandas_version": "1.4.0",
+    "primaryKey": [
+      "index"
+    ]
+  }
+}

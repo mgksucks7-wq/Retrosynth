@@ -1,11 +1,19 @@
 """Integration tests: run ONLY when AiZynthFinder and its models are really installed.
 They never fake routes. In a plain checkout they are skipped (and reported as skipped)."""
+import gzip
+import json
+import os
 import time
+from pathlib import Path
 
 import pytest
 import yaml
+from sqlalchemy import select
 
 from backend.app import retro
+from backend.app.db import Job
+
+FIXTURES = Path(__file__).parent / "fixtures"
 
 
 @pytest.fixture()
@@ -43,6 +51,47 @@ def test_missing_model_file_detected(settings, tmp_path, monkeypatch):
     assert copied["stock"]["zinc"] == str(tmp_path / "missing.hdf5")
 
 
+def test_real_downloaded_config_shape_with_sanitized_relative_paths(settings, tmp_path, monkeypatch):
+    cfg = tmp_path / "config.yml"
+    cfg.write_text(
+        "expansion:\n"
+        "  uspto:\n"
+        "    - models/uspto_model.onnx\n"
+        "    - templates/uspto_templates.csv.gz\n"
+        "  ringbreaker:\n"
+        "    - models/ringbreaker.onnx\n"
+        "    - templates/ringbreaker.csv.gz\n"
+        "filter:\n"
+        "  uspto: models/filter.onnx\n"
+        "stock:\n"
+        "  zinc: stock/zinc.hdf5\n"
+    )
+    monkeypatch.setenv("AIZYNTH_CONFIG", str(cfg))
+    d = retro.diagnostics(settings)
+    assert not d.ready and len(d.files_missing) == 6
+
+    job_dir = tmp_path / "job"
+    job_dir.mkdir()
+    copied = yaml.safe_load(retro.build_job_config(settings, {}, job_dir).read_text())
+    paths = retro._referenced_paths(copied)
+    assert len(paths) == 6 and all(Path(path).is_absolute() for path in paths)
+    assert retro._configured_stocks(job_dir / "config.yml") == ["zinc"]
+
+
+def test_parse_output_from_real_aspirin_search(tmp_path):
+    source = json.loads((FIXTURES / "aizynth_4_4_1_aspirin_unsolved.json").read_text())
+    output = tmp_path / "output.json.gz"
+    with gzip.open(output, "wt", encoding="utf-8") as fh:
+        json.dump(source, fh)
+
+    result = retro.parse_output(output)
+    row = result["rows"][0]
+    assert row["target"] == "CC(=O)Oc1ccccc1C(=O)O"
+    assert row["is_solved"] is False
+    assert row["trees"][0]["type"] == "mol"
+    assert "scores" in row["trees"][0] and "scores" in result["note"]
+
+
 def test_limits_validated():
     assert retro.clamp_limits({"iteration_limit": 10}) == {"iteration_limit": 10}
     with pytest.raises(ValueError):
@@ -51,10 +100,24 @@ def test_limits_validated():
         retro.clamp_limits({"time_limit": 0})
 
 
+def test_missing_selectable_stock_rejected_before_creating_job(settings, db, tmp_path, monkeypatch):
+    config = tmp_path / "config.yml"
+    config.write_text("stock:\n  stop_criteria:\n    price: 10\n")
+    monkeypatch.setenv("AIZYNTH_CONFIG", str(config))
+    monkeypatch.setattr(retro, "diagnostics", lambda _: retro.Diagnostics(
+        True, "aizynthcli", "4.4.1", str(config), True, [], True, [],
+    ))
+
+    with pytest.raises(RuntimeError, match="no selectable stock entries"):
+        retro.JobRunner(settings, db).start("CCO")
+    with db.session() as session:
+        assert session.scalar(select(Job.id)) is None
+
+
 @pytest.mark.integration
 def test_real_search_and_cancel(real_backend, db):
     runner = retro.JobRunner(real_backend, db)
-    job = runner.start("CC(=O)Oc1ccccc1C(=O)O", {"iteration_limit": 20, "time_limit": 30})
+    job = runner.start("CC(=O)O", {"iteration_limit": 20, "time_limit": 30})
     deadline = time.time() + 240
     while time.time() < deadline:
         info = runner.result(job)
@@ -62,6 +125,13 @@ def test_real_search_and_cancel(real_backend, db):
             break
         time.sleep(2)
     assert info["status"] == "done", info
-    assert info["result"]["rows"] and "scores" in info["result"]["note"]
+    row = info["result"]["rows"][0]
+    assert row["stock_info"]["CC(=O)O"] == ["zinc"]
+    assert row["precursors_availability"] == "zinc"
+    assert "scores" in info["result"]["note"]
     job2 = runner.start("CC(=O)Oc1ccccc1C(=O)O", {"iteration_limit": 5000, "time_limit": 3000})
     assert runner.cancel(job2) and runner.result(job2)["status"] == "cancelled"
+    with db.session() as s:
+        pid = s.scalar(select(Job.pid).where(Job.id == job2))
+    with pytest.raises(ProcessLookupError):
+        os.killpg(pid, 0)

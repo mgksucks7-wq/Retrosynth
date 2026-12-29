@@ -7,6 +7,24 @@ const TABS: [Tab, string][] = [["dashboard", "Dashboard"], ["molecule", "Molecul
 
 function Err({ e }: { e: string | null }) { return e ? <div className="warn"><pre>{e}</pre></div> : null; }
 
+function printReport(path: string, setError: (message: string) => void, opts?: RequestInit & { json?: unknown }) {
+  const popup = window.open("", "_blank");
+  if (!popup) {
+    setError("The print window was blocked. Allow pop-ups for this local app and try again.");
+    return;
+  }
+  api<string>(path, opts).then((content) => {
+    popup.document.open();
+    popup.document.write(content);
+    popup.document.close();
+    popup.focus();
+    popup.print();
+  }).catch((e) => {
+    popup.close();
+    setError(e.message);
+  });
+}
+
 export default function App() {
   const [tab, setTab] = useState<Tab>("dashboard");
   const [status, setStatus] = useState<any>(null);
@@ -79,15 +97,30 @@ function Tree({ node }: { node: any }) {
 function Retro({ smiles, setSmiles, status }: any) {
   const [limits, setLimits] = useState({ iteration_limit: 100, time_limit: 120, max_transforms: 6 });
   const [job, setJob] = useState<any>(null); const [err, setErr] = useState<string | null>(null);
+  const [routeScreen, setRouteScreen] = useState<any>(null);
+  const [routeFilter, setRouteFilter] = useState("all");
   const [diag, setDiag] = useState<any>(null); const [log, setLog] = useState(""); const timer = useRef<number>();
   const poll = (id: number) => { api(`/api/retro/jobs/${id}`).then((j) => { setJob(j);
       if (j.status === "running" || j.status === "queued") timer.current = window.setTimeout(() => poll(id), 2000);
       else api(`/api/retro/jobs/${id}/log`).then(setLog).catch(() => {}); }).catch((e) => setErr(e.message)); };
   useEffect(() => () => window.clearTimeout(timer.current), []);
-  const start = () => { setErr(null); setJob(null); setLog("");
+  const start = () => { setErr(null); setJob(null); setLog(""); setRouteScreen(null);
     api("/api/retro/jobs", { json: { smiles, ...limits } }).then((r) => poll(r.job_id)).catch((e) => setErr(e.message)); };
   const cancel = () => job && api(`/api/retro/jobs/${job.id}/cancel`, { method: "POST" }).then(() => poll(job.id));
+  const screenRoute = () => { setErr(null); setRouteScreen(null);
+    api(`/api/retro/jobs/${job.id}/screen`).then((result) => { setRouteScreen(result); setRouteFilter("all"); })
+      .catch((e) => setErr(e.message)); };
+  const exportRoute = (format: "html" | "csv") => {
+    api<string>(`/api/retro/jobs/${job.id}/report?format=${format}`).then((content) => {
+      const type = format === "csv" ? "text/csv" : "text/html";
+      const url = URL.createObjectURL(new Blob([content], { type }));
+      const a = document.createElement("a"); a.href = url; a.download = `retrosynthesis-report.${format}`;
+      a.click(); URL.revokeObjectURL(url);
+    }).catch((e) => setErr(e.message));
+  };
   const rows = job?.result?.rows ?? [];
+  const visibleRouteCompounds = (routeScreen?.compounds ?? []).filter((c: any) =>
+    routeFilter === "all" || c.screen.status === routeFilter);
   return (<section><h2>Retrosynthesis</h2>
     <div className="banner">Route scores are model-derived heuristics (neural policy + stock availability), not experimental confidence. Suggestions require expert validation. This tool does not optimize routes around chemical controls.</div>
     {status && !status.retrosynthesis.ready && <div className="warn">Backend not ready, so no routes can be produced: {status.retrosynthesis.messages.join(" ")}</div>}
@@ -102,6 +135,32 @@ function Retro({ smiles, setSmiles, status }: any) {
     {job?.status === "done" && rows.length === 0 && <p>The engine finished but returned no rows.</p>}
     {rows.map((r: any, i: number) => <div key={i}><p>Solved: {String(r.is_solved)}; routes: {r.number_of_routes}; top score: {r.top_score}; search time: {Math.round(r.search_time)}s</p>
       {(r.trees ?? []).map((t: any, j: number) => <details key={j}><summary>Route {j + 1}</summary><ul className="tree"><Tree node={t} /></ul></details>)}</div>)}
+    {job?.status === "done" && <><p><button onClick={screenRoute}>Screen route compounds</button>{" "}
+      <button onClick={() => exportRoute("html")}>Export route HTML</button>{" "}
+      <button onClick={() => exportRoute("csv")}>Export route CSV</button>{" "}
+      <button onClick={() => printReport(`/api/retro/jobs/${job.id}/report?format=html`, setErr)}>Print / Save route PDF</button></p>
+      <p><small>Use the browser print dialog and choose “Save as PDF”.</small></p></>}
+    {routeScreen && <section><h3>Route compound screening</h3>
+      <div className="warn">Overall: {routeScreen.overall}. This is not legal clearance; only compounds present in the engine trees were screened.</div>
+      <label>Filter by screening status<select value={routeFilter} onChange={(e) => setRouteFilter(e.target.value)}>
+        <option value="all">All statuses</option>
+        <option value="listed">Listed</option>
+        <option value="possible_match">Possible match</option>
+        <option value="conflicting_records">Conflicting records</option>
+        <option value="unknown">Unknown</option>
+        <option value="no_exact_match">No exact match</option>
+      </select></label>
+      <p>Showing {visibleRouteCompounds.length} of {routeScreen.compounds.length} route compounds.</p>
+      <table><thead><tr><th>SMILES</th><th>Formula</th><th>Screen status</th><th>Screen label</th><th>Route locations</th></tr></thead>
+        <tbody>{visibleRouteCompounds.map((c: any, i: number) => <tr key={`${c.inchikey}-${i}`}>
+          <td><code>{c.canonical_smiles}</code></td><td>{c.formula}</td>
+          <td>{LABEL[c.screen.status] ?? c.screen.status}{c.screen.matches.some((m: any) => m.is_sample) ? " (SAMPLE TEST DATA)" : ""}</td>
+          <td>{c.screen.label}</td><td>{c.locations.map((loc: any) => loc.route === null ? "target" : `route ${loc.route + 1} (${loc.path.join(".") || "root"})`).join(", ")}</td>
+        </tr>)}
+        {visibleRouteCompounds.length === 0 && <tr><td colSpan={5}>No route compounds match this status.</td></tr>}
+        </tbody></table>
+      <p><small>{routeScreen.omissions.join(" ")}</small></p>
+    </section>}
     {job?.result && <details><summary>Raw engine output and configuration</summary><pre>{JSON.stringify({ config: job.config, rows }, null, 2)}</pre></details>}
     {log && <details><summary>Job log</summary><pre>{log}</pre></details>}
   </section>);
@@ -119,7 +178,9 @@ function Screen({ smiles, setSmiles }: any) {
     <label>SMILES<input value={smiles} onChange={(e) => setSmiles(e.target.value)} /></label>
     <label>Name (optional, name-only matches are never "listed")<input value={name} onChange={(e) => setName(e.target.value)} /></label>
     <label>CAS (optional)<input value={cas} onChange={(e) => setCas(e.target.value)} /></label>
-    <p><button onClick={go}>Screen</button> <button onClick={() => report("html")}>Export HTML</button> <button onClick={() => report("csv")}>Export CSV</button></p>
+    <p><button onClick={go}>Screen</button> <button onClick={() => report("html")}>Export HTML</button> <button onClick={() => report("csv")}>Export CSV</button>{" "}
+      <button onClick={() => printReport("/api/report?format=html", setErr,
+        { json: [{ smiles, name: name || null, cas: cas || null }] })}>Print / Save PDF</button></p>
     <Err e={err} />
     {res && <><div className="banner"><span className="tag">{LABEL[res.screen.status]}</span> {res.screen.label}</div>
       <div className="warn">Overall: {res.overall}</div>
@@ -174,14 +235,22 @@ function DataTab({ onChange }: { onChange: () => void }) {
 
 function SettingsTab({ onChange }: { onChange: () => void }) {
   const [s, setS] = useState<any>(null); const [audit, setAudit] = useState<any[]>([]);
+  const [apiKey, setApiKey] = useState(""); const [keyMsg, setKeyMsg] = useState(""); const [keyErr, setKeyErr] = useState<string | null>(null);
   const load = () => { api("/api/settings").then(setS); api("/api/audit").then(setAudit); };
   useEffect(load, []);
   const set = (patch: any) => api("/api/settings", { json: patch }).then(() => { load(); onChange(); });
+  const saveKey = () => api("/api/settings/api-key", { method: "POST", json: { api_key: apiKey } })
+    .then(() => { setApiKey(""); setKeyMsg("Saved to the OS keyring."); setKeyErr(null); load(); })
+    .catch((e) => { setKeyMsg(""); setKeyErr(e.message); });
   if (!s) return null;
   return (<section><h2>Settings and privacy</h2>
     <p><label><input type="checkbox" style={{ width: "auto" }} checked={s.local_only} onChange={(e) => set({ local_only: e.target.checked })} /> Local-only mode (no external requests)</label></p>
     <p><label><input type="checkbox" style={{ width: "auto" }} checked={s.external_search_enabled} onChange={(e) => set({ external_search_enabled: e.target.checked })} /> Enable external evidence search ({s.search_provider})</label></p>
-    <p>Search API key: {s.api_key_configured ? "configured" : "not configured"} (store it in the OS keyring or RETROSYNTH_SEARCH_API_KEY; the UI never handles the key).</p>
+    <p>Search API key: {s.api_key_configured ? "configured" : "not configured"}. Enter a key to store it in the OS keyring; the key is never returned or written to the audit log.</p>
+    <label>Brave Search API key<input type="password" autoComplete="new-password" value={apiKey} onChange={(e) => setApiKey(e.target.value)} /></label>
+    <button disabled={!apiKey} onClick={saveKey}>Save key to OS keyring</button>
+    {keyMsg && <div className="banner">{keyMsg}</div>}<Err e={keyErr} />
+    <p>If the OS keyring is unavailable, set <code>RETROSYNTH_SEARCH_API_KEY</code> in the app environment.</p>
     <p>Telemetry: none. Nothing is uploaded automatically.</p>
     <button onClick={() => api("/api/cache", { method: "DELETE" }).then(load)}>Clear search cache</button>
     <h3>Audit log</h3><table><tbody>{audit.map((a, i) => <tr key={i}><td>{a.at}</td><td>{a.action}</td><td><small>{JSON.stringify(a.detail)}</small></td></tr>)}</tbody></table></section>);

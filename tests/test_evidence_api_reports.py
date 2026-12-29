@@ -8,7 +8,7 @@ from backend.app import reports
 from backend.app.evidence import (BRAVE_URL, EvidenceClient, EvidenceError, ExternalSearchBlocked,
                                   is_official)
 from backend.app.main import create_app
-from conftest import SAMPLE
+from conftest import SAMPLE, authenticated_test_client
 
 
 def brave_payload():
@@ -102,7 +102,7 @@ def test_timeout_and_missing_key(settings, db):
 def client(settings, db):
     def boom(req):
         raise AssertionError("unexpected network")
-    return TestClient(create_app(settings, db, evidence_transport=httpx.MockTransport(boom)))
+    return authenticated_test_client(create_app(settings, db, evidence_transport=httpx.MockTransport(boom)))
 
 
 def test_defaults_are_private(client):
@@ -157,8 +157,59 @@ def test_settings_change_is_audited_and_persisted(settings, db, client):
     client.post("/api/settings", json={"local_only": False, "external_search_enabled": True})
     audit = client.get("/api/audit").json()
     assert any(a["action"] == "settings_changed" for a in audit)
-    s2 = TestClient(create_app(type(settings)(), db))  # reload from DB
+    s2 = authenticated_test_client(create_app(type(settings)(), db))  # reload from DB
     assert s2.get("/api/settings").json()["external_search_enabled"] is True
+
+
+def test_api_requires_a_per_launch_token(settings, db):
+    client1 = TestClient(create_app(settings, db))
+    assert client1.get("/api/status").status_code == 401
+    session1 = client1.get("/api/session")
+    token1 = session1.json()["token"]
+    assert session1.headers["cache-control"] == "no-store"
+    client1.headers["Authorization"] = f"Bearer {token1}"
+    assert client1.get("/api/status").status_code == 200
+
+    client2 = TestClient(create_app(settings, db))
+    token2 = client2.get("/api/session").json()["token"]
+    assert token1 != token2
+    client2.headers["Authorization"] = f"Bearer {token1}"
+    assert client2.get("/api/status").status_code == 401
+
+
+def test_search_api_key_is_written_to_keyring_without_leaking(settings, db, client, monkeypatch):
+    import keyring
+
+    saved = {}
+    monkeypatch.setattr(keyring, "set_password", lambda service, user, value: saved.update({user: value}))
+    monkeypatch.setattr(keyring, "get_password", lambda service, user: saved.get(user))
+    secret = "test-key-not-for-production"
+
+    response = client.post("/api/settings/api-key", json={"api_key": secret})
+
+    assert response.status_code == 200 and response.json() == {"api_key_configured": True}
+    assert saved["search_api_key"] == secret
+    assert secret not in response.text
+    audit = client.get("/api/audit").json()
+    assert audit[0]["action"] == "search_api_key_configured"
+    assert audit[0]["detail"] == {"storage": "os_keyring"}
+
+
+def test_keyring_failure_is_explicit_and_does_not_log_key(settings, db, client, monkeypatch):
+    import keyring
+
+    secret = "test-key-not-for-production"
+
+    def fail_store(*args):
+        raise keyring.errors.KeyringError("unavailable")
+
+    monkeypatch.setattr(keyring, "set_password", fail_store)
+
+    response = client.post("/api/settings/api-key", json={"api_key": secret})
+
+    assert response.status_code == 503
+    assert secret not in response.text
+    assert client.get("/api/audit").json() == []
 
 
 def test_retro_refuses_when_backend_missing(client):
@@ -183,6 +234,7 @@ def test_reports_reproducible_and_escaped(client):
     a, b = reports.build_html(**kw), reports.build_html(**kw)
     assert a == b and "<script>alert(1)</script>" not in a and "&lt;script&gt;" in a
     assert "Screening result - not legal advice" in a and "No route data included" in a
+    assert "@media print" in a
     assert "YES - not regulatory" in a and 'href="https://example.invalid/sample"' in a
     c1, c2 = reports.build_csv(items), reports.build_csv(items)
     assert c1 == c2 and c1.splitlines()[0].startswith("smiles,canonical_smiles")

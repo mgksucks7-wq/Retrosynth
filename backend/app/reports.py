@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import csv
 import io
+import json
 from importlib.metadata import PackageNotFoundError, version
 
 from jinja2 import Environment, select_autoescape
@@ -26,7 +27,9 @@ _TEMPLATE = _ENV.from_string("""<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><title>Retrosynth screening report</title>
 <style>body{font:14px/1.45 system-ui,sans-serif;max-width:60rem;margin:2rem auto;padding:0 1rem}
 table{border-collapse:collapse;width:100%}td,th{border:1px solid #bbb;padding:.3rem .5rem;text-align:left;vertical-align:top}
-.banner{background:#fff3cd;border:1px solid #d6b656;padding:.6rem 1rem;margin:1rem 0}</style></head><body>
+.banner{background:#fff3cd;border:1px solid #d6b656;padding:.6rem 1rem;margin:1rem 0}
+@media print{body{max-width:none;margin:0;padding:0}h1,h2,h3{break-after:avoid}
+table,.banner{break-inside:avoid}a{color:inherit;text-decoration:none}}</style></head><body>
 <h1>Screening report</h1>
 <div class="banner"><strong>{{ disclaimer }}</strong></div>
 <p>Generated: {{ generated_at }}</p>
@@ -54,6 +57,7 @@ table{border-collapse:collapse;width:100%}td,th{border:1px solid #bbb;padding:.3
 {% if route %}<h2>Route engine output</h2>
 <p>Engine: aizynthfinder {{ versions.aizynthfinder }}. Config/limits: {{ route.config }}. Target: {{ route.target }}.</p>
 <p>{{ route_note }}</p>{% else %}<p>No route data included (no retrosynthesis job supplied).</p>{% endif %}
+{% if route and route.rows %}<h3>Engine route trees</h3><pre>{{ route.rows | tojson(indent=2) }}</pre>{% endif %}
 <h2>Software versions</h2><ul>{% for k, v in versions.items() %}<li>{{ k }} {{ v }}</li>{% endfor %}</ul>
 <h2>Omissions</h2><ul>{% for o in omissions %}<li>{{ o }}</li>{% endfor %}</ul>
 <p><em>{{ disclaimer }}</em></p></body></html>""")
@@ -85,6 +89,27 @@ def build_csv(compounds: list[dict]) -> str:
                 w.writerow(base + [m["kind"], m["category"], m["classification"], m["source"],
                                    m["source_url"], m["jurisdiction"], m["publication_date"] or "",
                                    m["retrieval_date"], m["evidence_quality"], m["is_sample"]])
+    return buf.getvalue()
+
+
+def build_route_csv(compounds: list[dict], route: dict) -> str:
+    buf = io.StringIO()
+    w = csv.writer(buf, lineterminator="\n")
+    w.writerow(["record_type", "route_index", "target", "smiles", "canonical_smiles", "inchikey",
+                "status", "label", "reviewed", "engine_version", "config_json", "route_tree_json"])
+    config = route.get("config", {})
+    for compound in compounds:
+        screen = compound["screen"]
+        w.writerow(["compound", "", route["target"], compound["smiles"], compound.get("canonical_smiles", ""),
+                    compound.get("inchikey", ""), screen["status"], screen["label"],
+                    "yes" if compound.get("reviewed") else "no", route.get("engine_version", ""),
+                    json.dumps(config, sort_keys=True, separators=(",", ":"), ensure_ascii=False), ""])
+    for row in route.get("rows", []):
+        for route_index, tree in enumerate(row.get("trees") or []):
+            w.writerow(["route_tree", route_index, route["target"], "", "", "", "", "", "",
+                        route.get("engine_version", ""),
+                        json.dumps(config, sort_keys=True, separators=(",", ":"), ensure_ascii=False),
+                        json.dumps(tree, sort_keys=True, separators=(",", ":"), ensure_ascii=False)])
     return buf.getvalue()
 
 

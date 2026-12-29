@@ -1,0 +1,28 @@
+{
+  "notice": "Synthetic parser fixture only; not a real or searched chemical route.",
+  "data": [
+    {
+      "target": "CC(=O)Oc1ccccc1C(=O)O",
+      "is_solved": true,
+      "number_of_routes": 1,
+      "top_score": 0.5,
+      "search_time": 0.1,
+      "trees": [
+        {
+          "type": "mol",
+          "smiles": "CC(=O)Oc1ccccc1C(=O)O",
+          "children": [
+            {
+              "type": "reaction",
+              "metadata": {"classification": "test fixture node"},
+              "children": [
+                {"type": "mol", "smiles": "CCO", "in_stock": true},
+                {"type": "mol", "smiles": "CC(=O)O", "in_stock": true}
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

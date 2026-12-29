@@ -2,16 +2,28 @@
 
 ## Latest verification
 
-Generated: 2026-12-28  |  Pop!_OS 24.04  |  Python 3.12.16  |  rdkit 2023.9.6
-Environment: installed `retrosynth` Micromamba environment; AiZynthFinder 4.4.1 installed, models/config absent.
+Generated: 2026-12-29  |  Pop!_OS 24.04  |  Python 3.12.16
+AiZynthFinder 4.4.1  |  NumPy 1.26.4  |  PyArrow 19.0.1  |  Node.js 20
 
-Dependency lock: installed successfully in a fresh Python 3.12 environment; `pip check` reports no broken requirements.
-Installer: `scripts/install.sh` completed on Pop!_OS 24.04; `scripts/doctor.sh` confirms Python dependencies and data directory.
-pytest: 49 passed, 2 skipped in the fresh Python 3.12 lock environment.
-API smoke: `/api/status` served on `127.0.0.1:8765`; local-only mode is on and missing models/config are reported.
-Frontend: `npm ci` and `npm run build` passed under Node 20; `scripts/launch.sh` served the UI shell and API.
-`npm audit --omit=dev`: 0 vulnerabilities; full audit reports 2 build/dev-tool advisories (1 moderate, 1 critical)
-in the Vite/esbuild chain; the suggested fix is a Vite major upgrade and was not applied.
+Backend: `./.venv/bin/python -m pytest -q` -> **63 passed, 1 skipped** (the real-engine test is separately run
+with the engine environment and model config available).
+Real integration: `AIZYNTH_CONFIG=/home/johnapple/MolecularAI/models/aizynthfinder/config.yml PATH=/home/johnapple/micromamba/envs/retrosynth/bin:$PATH ./.venv/bin/python -m pytest -q tests/test_retro_integration.py -m integration`
+-> **1 passed, 6 deselected**. This ran a stock-aware AiZynthFinder search and verified process-group cancellation.
+Frontend: `micromamba run -p /tmp/retrosynth-node20 npm run build --prefix frontend` -> passed; full `npm audit` after the Vite upgrade -> 0 vulnerabilities.
+Dependency lock: regenerated from the installed Python 3.12 environment and installed in an isolated Python 3.12
+virtualenv; `pip check` reports no broken requirements. PyArrow pins to 19.0.1 alongside NumPy 1.26.4.
+Real aspirin search through the browser UI: job completed; the live engine returned one target-only tree
+(`is_solved=false`, 0 steps, 1 node); `stock_info` reports the target in `zinc`. No aspirin synthesis route is
+demonstrated. The UI showed the engine result, extracted the target, displayed `UNKNOWN` / `Not clearance` without
+reference data, and status filtering to `Listed` showed 0 of 1 compounds. After importing only the explicitly
+non-regulatory sample fixture, it displayed `LISTED (SAMPLE TEST DATA)`, overall `FLAGGED`, and filtering to `Listed`
+showed 1 of 1. This validates the route-compound screening UI mechanics, not a precursor route. The real output
+parser is also covered by a trimmed fixture.
+Model/stock assets are installed locally. The AiZynthFinder code is MIT; separate model/stock asset terms could not
+be verified, so assets are not redistributed. Browser print-to-PDF controls and print CSS are implemented; actual
+browser PDF output is not automated. The API intentionally does not return a PDF.
+
+The dated test listing below is historical (2026-12-28) and is retained as provenance, not the current test result.
 
 Generated: 2026-12-28T22:21:04Z  |  Python 3.13.18  |  rdkit 2026.09.3
 Environment: cloud sandbox (not Pop!_OS, no GPU, no AiZynthFinder, no models).
@@ -78,9 +90,11 @@ Dashboard loads; molecule validation returns formula/InChIKey/SVG; screening wit
 `UNKNOWN - Not clearance`; retrosynthesis run is refused with the missing-backend message (HTTP 503, no
 routes fabricated); evidence tab shows the local-only warning. Not automated in the repo.
 
-## Not tested
-* `download_models.sh`, `launch.sh`, `uninstall.sh` on Pop!_OS/Ubuntu 24.04.
-* A real AiZynthFinder search, cancellation and result parsing (models/config are absent; integration test is skipped; the output
-  parser and route-tree rendering were written from upstream docs and are unverified against real output).
-* Real Brave Search API calls (mocked HTTP only). Keyring storage.
-* PDF export (not implemented). Alembic migrations (not implemented). ASKCOS/LARC (not integrated).
+## Not tested or incomplete
+* `launch.sh` and `uninstall.sh` end-to-end on Pop!_OS/Ubuntu 24.04. Model download and `doctor.sh` were run.
+* Useful aspirin/paracetamol retrosynthetic disconnections; observed searches return unsolved target-only trees.
+* End-to-end UI flows for route progress/cancel/failure and actual browser-produced PDF output.
+* Real Brave Search API calls (mocked HTTP only); OS keyring UI in a real desktop session.
+* Browser-generated PDF output, Alembic migrations, project history/export/delete, CI execution
+  on GitHub, and release ZIP.
+* ASKCOS/LARC licensing/model evaluation.

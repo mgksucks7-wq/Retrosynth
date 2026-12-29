@@ -152,12 +152,51 @@ def build_job_config(settings: Settings, limits: dict, job_dir: Path) -> Path:
     return out
 
 
+def _configured_stocks(config_path: Path) -> list[str]:
+    cfg = yaml.safe_load(config_path.read_text()) or {}
+    stock_config = cfg.get("stock")
+    if not isinstance(stock_config, dict):
+        return []
+    return [name for name in stock_config if name != "stop_criteria"]
+
+
 def parse_output(path: Path) -> dict:
     """Parse aizynthcli's output.json.gz (pandas 'table' orient) without needing pandas."""
     with gzip.open(path, "rt") as fh:
         table = json.load(fh)
     rows = table.get("data", [])
     return {"rows": rows, "note": SCORE_NOTE}
+
+
+def route_molecules(rows: list[dict]) -> list[dict]:
+    """Extract molecule nodes from parsed engine trees with their route locations."""
+    found: dict[str, dict] = {}
+
+    def walk(node, row_index: int, route_index: int, path: tuple[int, ...] = ()):
+        if isinstance(node, list):
+            for index, child in enumerate(node):
+                walk(child, row_index, route_index, path + (index,))
+            return
+        if not isinstance(node, dict):
+            return
+        if node.get("type") == "mol" and isinstance(node.get("smiles"), str):
+            smiles = node["smiles"]
+            entry = found.setdefault(smiles, {"smiles": smiles, "locations": []})
+            entry["locations"].append({"row": row_index, "route": route_index,
+                                       "path": list(path)})
+        children = node.get("children")
+        if isinstance(children, (dict, list)):
+            walk(children, row_index, route_index, path)
+
+    for row_index, row in enumerate(rows):
+        trees = row.get("trees") if isinstance(row, dict) else None
+        if isinstance(trees, dict):
+            trees = [trees]
+        if not isinstance(trees, list):
+            continue
+        for route_index, tree in enumerate(trees):
+            walk(tree, row_index, route_index)
+    return list(found.values())
 
 
 class JobRunner:
@@ -170,6 +209,9 @@ class JobRunner:
         diag = diagnostics(self.settings)
         if not diag.ready:
             raise RuntimeError("Retrosynthesis backend not ready: " + " ".join(diag.messages))
+        stocks = _configured_stocks(self.settings.aizynth_config)
+        if not stocks:
+            raise RuntimeError("AiZynthFinder config has no selectable stock entries.")
         limits = clamp_limits(limits or {})
         with self.db.session() as s:
             job = Job(kind="retrosynthesis", status="queued", target_smiles=smiles,
@@ -184,7 +226,7 @@ class JobRunner:
         out = job_dir / "output.json.gz"
         log = job_dir / "job.log"
         cmd = [diag.engine_path, "--config", str(cfg), "--smiles", str(job_dir / "target.smi"),
-               "--output", str(out), "--nproc", "1"]  # argument array, no shell
+               "--stocks", *stocks, "--output", str(out), "--nproc", "1"]  # argument array, no shell
         logf = open(log, "wb")
         proc = subprocess.Popen(cmd, stdout=logf, stderr=subprocess.STDOUT, cwd=job_dir,
                                 start_new_session=True)

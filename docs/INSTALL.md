@@ -6,4 +6,6 @@
 3. `scripts/download_models.sh` - runs upstream's `download_public_data` into `~/MolecularAI/models/aizynthfinder`
    (several GB). Read the upstream data terms first (docs/LICENSES.md).
 4. `scripts/doctor.sh` - lists anything missing. `scripts/launch.sh` - serves on 127.0.0.1:8765.
-The installer was verified on Pop!_OS 24.04; model download and real searches remain unverified.
+The installer, public model download, and `doctor.sh` were run on Pop!_OS 24.04. A real aspirin search completed
+but returned an unsolved target-only tree; this is not evidence that the planner can produce a useful disconnection.
+The UI, `launch.sh`, and `uninstall.sh` still need end-to-end verification on the target machine.

@@ -10,3 +10,4 @@ pyyaml>=6.0
 python-multipart>=0.0.9
 keyring>=24
 aizynthfinder[all]>=4.3,<5   # MIT; installs aizynthcli. Needs Python 3.10-3.12
+pyarrow>=14,<20             # AiZynthFinder's swifter/dask import chain needs NumPy 1.x compatibility

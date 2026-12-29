@@ -2,6 +2,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from fastapi.testclient import TestClient
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -10,6 +11,13 @@ from backend.app.config import Settings  # noqa: E402
 from backend.app.db import Database  # noqa: E402
 
 SAMPLE = ROOT / "data" / "templates" / "sample_nonregulatory_test_data.csv"
+
+
+def authenticated_test_client(app):
+    client = TestClient(app)
+    token = client.get("/api/session").json()["token"]
+    client.headers["Authorization"] = f"Bearer {token}"
+    return client
 
 
 @pytest.fixture()

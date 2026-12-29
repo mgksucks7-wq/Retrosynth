@@ -2,14 +2,16 @@
 from __future__ import annotations
 
 import json
+import hmac
 import os
 import platform
+import secrets
 import shutil
 import subprocess
 from pathlib import Path
 from urllib.parse import urlparse
 
-from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, Request, Response, UploadFile
 from fastapi.responses import JSONResponse, PlainTextResponse, HTMLResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import select
@@ -64,6 +66,10 @@ class SettingsIn(BaseModel):
     external_search_enabled: bool | None = None
 
 
+class ApiKeyIn(BaseModel):
+    api_key: str = Field(min_length=1, max_length=512)
+
+
 def create_app(settings: Settings | None = None, db: Database | None = None,
                evidence_transport=None) -> FastAPI:
     settings = settings or get_settings()
@@ -72,6 +78,7 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
     jobs = retro.JobRunner(settings, db)
     app = FastAPI(title="Retrosynth", version=__version__)
     app.state.settings, app.state.db = settings, db
+    app.state.api_token = secrets.token_urlsafe(32)
 
     # persisted privacy settings override defaults (defaults are the safest values)
     with db.session() as s:
@@ -93,7 +100,18 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
             origin = request.headers.get("origin")
             if origin and (urlparse(origin).hostname or "") not in {"127.0.0.1", "localhost", "::1"}:
                 return JSONResponse({"detail": "Forbidden origin"}, status_code=403)
+        if request.url.path.startswith("/api/") and request.url.path != "/api/session":
+            authorization = request.headers.get("authorization", "")
+            supplied = authorization[7:].encode("utf-8") if authorization.startswith("Bearer ") else b""
+            expected = app.state.api_token.encode("utf-8")
+            if not hmac.compare_digest(supplied, expected):
+                return JSONResponse({"detail": "Missing or invalid local API token"}, status_code=401)
         return await call_next(request)
+
+    @app.get("/api/session")
+    def session_token(response: Response):
+        response.headers["Cache-Control"] = "no-store"
+        return {"token": app.state.api_token}
 
     # ---- status -------------------------------------------------------------------------
     @app.get("/api/status")
@@ -241,6 +259,14 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
         rec = chem.validate_smiles(body.smiles)
         if not rec.valid:
             raise HTTPException(422, f"Invalid structure: {rec.error}")
+        with db.session() as s:
+            target_screen = screening.screen(s, inchikey=rec.inchikey)
+        if any(not match.is_sample for match in target_screen.matches):
+            raise HTTPException(
+                403,
+                "Target has an exact match in active hazard/regulatory reference data; route generation is blocked. "
+                "Screening and reporting remain available.",
+            )
         limits = {k: v for k, v in body.model_dump().items() if k != "smiles" and v is not None}
         try:
             job_id = jobs.start(rec.canonical_smiles, limits)
@@ -260,6 +286,75 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
     @app.post("/api/retro/jobs/{job_id}/cancel")
     def retro_cancel(job_id: int):
         return {"cancelled": jobs.cancel(job_id)}
+
+    def route_screen_data(job_id: int) -> dict:
+        try:
+            info = jobs.result(job_id)
+        except KeyError:
+            raise HTTPException(404, "Job not found")
+        if info["status"] != "done" or "result" not in info:
+            raise HTTPException(409, "Route screening requires a completed job with real engine output")
+        rows = info["result"].get("rows")
+        if not isinstance(rows, list) or not rows:
+            raise HTTPException(422, "Engine output contains no result rows to screen")
+        raw_molecules = retro.route_molecules(rows)
+        target = chem.validate_smiles(info["target"])
+        if not target.valid:
+            raise HTTPException(502, "Stored engine job target is not a valid structure")
+
+        compounds: dict[str, dict] = {
+            target.inchikey: {
+                "smiles": target.canonical_smiles,
+                "locations": [{"row": None, "route": None, "path": []}],
+            }
+        }
+        for molecule in raw_molecules:
+            record = chem.validate_smiles(molecule["smiles"])
+            if not record.valid:
+                raise HTTPException(502, f"Engine output contains an invalid molecule: {record.error}")
+            item = compounds.setdefault(record.inchikey, {
+                "smiles": record.canonical_smiles, "locations": [],
+            })
+            item["locations"].extend(molecule["locations"])
+        with db.session() as s:
+            screened = []
+            for molecule in compounds.values():
+                item = _screen_one(s, molecule["smiles"])
+                item["locations"] = molecule["locations"]
+                screened.append(item)
+        config = info.get("config", {})
+        return {
+            "job_id": job_id,
+            "target": target.canonical_smiles,
+            "config": config,
+            "engine_version": config.get("engine_version"),
+            "rows": rows,
+            "compounds": screened,
+            "overall": reports.overall_label(screened),
+            "route_note": retro.SCORE_NOTE,
+            "omissions": ["Reagents/solvents not listed by the engine output were not screened."],
+        }
+
+    @app.get("/api/retro/jobs/{job_id}/screen")
+    def retro_screen_route(job_id: int):
+        return route_screen_data(job_id)
+
+    @app.get("/api/retro/jobs/{job_id}/report")
+    def retro_report(job_id: int, format: str = "html"):
+        import datetime as dt
+        data = route_screen_data(job_id)
+        if format == "html":
+            generated_at = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+            return HTMLResponse(reports.build_html(
+                compounds=data["compounds"], overall=data["overall"], generated_at=generated_at,
+                route={key: data[key] for key in ("target", "config", "rows")},
+                route_note=data["route_note"], omissions=data["omissions"],
+            ))
+        if format == "csv":
+            return PlainTextResponse(reports.build_route_csv(
+                data["compounds"], {key: data[key] for key in ("target", "config", "engine_version", "rows")}),
+                media_type="text/csv")
+        raise HTTPException(400, "format must be html or csv")
 
     @app.get("/api/retro/jobs/{job_id}/log", response_class=PlainTextResponse)
     def retro_log(job_id: int):
@@ -288,6 +383,16 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
     def get_settings_api():
         return {"local_only": settings.local_only, "external_search_enabled": settings.external_search_enabled,
                 "api_key_configured": bool(get_api_key()), "search_provider": settings.search_provider}
+
+    @app.post("/api/settings/api-key")
+    def set_search_api_key(body: ApiKeyIn):
+        import keyring
+        try:
+            keyring.set_password("retrosynth", "search_api_key", body.api_key)
+        except keyring.errors.KeyringError as exc:
+            raise HTTPException(503, "OS keyring is unavailable; configure RETROSYNTH_SEARCH_API_KEY instead.") from exc
+        db.audit("search_api_key_configured", {"storage": "os_keyring"})
+        return {"api_key_configured": True}
 
     @app.post("/api/settings")
     def set_settings(body: SettingsIn):
