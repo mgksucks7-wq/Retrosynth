@@ -95,7 +95,7 @@ Alembic; all 5 jobs were preserved, and it still contains no projects or referen
 **Not done:**
 - In-place database restore, corruption recovery, and interrupted-update recovery. The manual CLI can copy a verified backup to a new file without touching the live database.
 - ASKCOS / LARC integration (not evaluated). Graph library for routes (UI uses a nested list).
-- Project JSON API import now restores validated molecules into a new project; search history is not recreated, and the browser import flow is not manually tested.
+- Project JSON import restores validated molecules into a new project; an isolated browser test imported ethanol and confirmed the saved search entry was not recreated. The native file-picker interaction and export-to-file/import round trip remain unverified.
 - GitHub Actions workflow has been added but not observed running on GitHub; the acceptance table and source-only ZIP exist, but the release remains NOT READY because documented acceptance gaps remain.
 - Local LLM, in-place database restore, identity lookup by CAS, and live research evidence linked to reports.
 
@@ -143,8 +143,8 @@ Alembic; all 5 jobs were preserved, and it still contains no projects or referen
 ## 8. Suggested next steps (in order)
 1. Verify model/stock license terms before any redistribution; assets are already downloaded locally and excluded from Git.
 2. Investigate why benign targets produce no useful retrosynthetic disconnections; do not report an unsolved tree as a route.
-3. Project JSON export exists but JSON import/restore and a complete on-disk browser download round-trip are not implemented/verified.
-4. Adopt a migration framework before further persisted-schema changes.
+3. Project JSON import is implemented and API/browser-tested; a complete export-to-file/import round trip and on-disk browser download capture remain unverified.
+4. Use the existing Alembic migration framework for future persisted-schema changes.
 5. Evaluate ASKCOS/LARC licensing and model requirements without integrating until approved.
 6. Keep `docs/STATUS.md` and `reports/TEST_REPORT.md` truthful after each change.
 
@@ -180,6 +180,7 @@ or `frontend/dist`. Add a test for any change to screening, privacy guards or re
 | 2026-12-29 | Copilot (Copilot SDK in VS Code) | Generated and checked the source-only `retrosynth-0.2.0.zip` from committed HEAD; documented the archive location and excluded asset classes. | reports/ACCEPTANCE.md, docs/LOCAL_PATHS.md, docs/STATUS.md, AI_HANDOFF.md | Archive includes acceptance/license/safety reports and excludes DB, model, secret-key, and frontend build entries. |
 | 2026-12-29 | Copilot (Copilot SDK in VS Code) | Added manual SQLite backup and restore-to-new-file CLI options using the online backup API, restrictive file permissions, integrity checks, and no-overwrite semantics; reused the helper for migration backups. | backend/app/db.py, scripts/backup_database.py, tests/test_db_backup.py, docs, QA, AI_HANDOFF.md | Focused backup/migration tests: 6 passed; full backend: 102 passed, 1 skipped; frontend build passed. No production backup or restore was performed by the CLI. |
 | 2026-12-29 | Copilot (Copilot SDK in VS Code) | Added bounded, validated project JSON import that restores molecule records atomically and explicitly reports that search history is not recreated; exposed it in the molecule workspace. | backend/app/main.py, frontend/src/App.tsx, tests/test_evidence_api_reports.py, docs, QA, AI_HANDOFF.md | Project import regressions passed; latest full-suite and frontend results are recorded in reports/TEST_REPORT.md. |
+| 2026-12-29 | Copilot (Copilot SDK in VS Code) | Verified project JSON import in an isolated browser session using a benign ethanol record; confirmed the new project, molecule row, and explicit search-history omission message. | frontend/src/App.tsx, backend/app/main.py, docs, QA, AI_HANDOFF.md | Browser-driven import request returned HTTP 200 and displayed the expected project/compound. The temporary database and servers were removed/stopped; native file-picker and export/download round-trip remain unverified. |
 
 ## 11. Error log (append newest at the bottom; never delete, mark `fixed`)
 | Date | Author | What you tried | Exact error / symptom | Cause / status |
@@ -228,4 +229,6 @@ or `frontend/dist`. Add a test for any change to screening, privacy guards or re
 | 2026-12-29 | Copilot (Copilot SDK in VS Code) | First attempt to insert project import tests into the project-lifecycle test | `Failed to find expected lines in /home/johnapple/retroisythn/retrosynth/tests/test_evidence_api_reports.py:` | The assumed assertions differed from the actual lifecycle test; re-read its end and inserted at the correct boundary. |
 | 2026-12-29 | Copilot (Copilot SDK in VS Code) | Attempt to append the project-test patch failure to the handoff log | `Failed to find expected lines in /home/johnapple/retroisythn/retrosynth/AI_HANDOFF.md:` | Context included rows not present in the file; inspected the actual final rows and retried with exact context. |
 | 2026-12-29 | Copilot (Copilot SDK in VS Code) | Second attempt to append the project-test patch failure using an incorrect preceding row | `Failed to find expected lines in /home/johnapple/retroisythn/retrosynth/AI_HANDOFF.md:` | The log rows lacked the assumed additional text; appended this record using only the stable template-row context. |
+| 2026-12-29 | Copilot (Copilot SDK in VS Code) | Browser tab click and file-payload setup using the automation harness | `locator.click: Timeout 10000ms exceeded` while waiting for the element to be visible, enabled and stable; `ReferenceError: Buffer is not defined`; `ReferenceError: TextEncoder is not defined` | Harness limitations, not application errors. A DOM click and a browser `File`/`DataTransfer` change event exercised the UI callback and completed the import successfully; native file-picker behavior was not tested. |
+| 2026-12-29 | Copilot (Copilot SDK in VS Code) | Probe `/api/status` without a bearer token and stop both temporary servers with one multi-PID kill command | `{"detail":"Missing or invalid local API token"}` (HTTP 401); `Command not executed. The 'kill' command must specify at least one numeric PID. Usage: kill <PID> or kill -9 <PID>.` | Expected API authentication rejection; browser-authenticated requests succeeded. The command runner accepts one PID per `kill` call, so both exact temporary PIDs were stopped separately and the isolated QA database was removed. |
 Template row: `| YYYY-MM-DD | who | command or action | exact error text | cause; fixed / open / workaround |`

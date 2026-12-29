@@ -26,6 +26,10 @@ The synthetic source fixture was also imported through the default unchecked sam
 and explicit sample markers automatically labeled the snapshot SAMPLE and remained marked in screening results.
 Project JSON import tests verify valid molecule restoration, explicit omission of search-history metadata, duplicate
 name rejection, and atomic rejection when any included SMILES is invalid.
+An isolated Chromium session also exercised the molecule-workspace project import UI with benign ethanol: the
+endpoint returned HTTP 200, the new project and CCO / C2H6O record appeared, and the UI stated that saved search
+history was not restored. The harness dispatched a browser `File`/`DataTransfer` change event; the native file
+picker and export-to-file/import round trip remain unverified. The temporary isolated database was removed.
 
 ## Host and runtime evidence
 
@@ -71,6 +75,8 @@ name rejection, and atomic rejection when any included SMILES is invalid.
   `cancelled`; independent real-engine integration also passed cancellation.
 - Route HTML, CSV and JSON exports each returned API HTTP 200 and created browser blob links. No on-disk download
   capture or actual PDF file was verified.
+- Project JSON import was exercised in Chromium using an isolated temporary home; the displayed project and benign
+  molecule matched the imported payload, and search-history omission was explicit.
 - The per-user application-menu and Desktop shortcut are installed. The launcher validates an existing local
   Retrosynth instance with its session token, starts the service via micromamba if needed, and opens the browser.
   Shortcut generation, unmanaged-file preservation and service detection are covered by tests; the graphical

@@ -40,6 +40,11 @@ search was run in that project, and the completed search was reopened from proje
 746 routes; opening Route 1 rendered three reaction nodes. The route screen enumerated 14 unique compounds across
 the 8 displayed routes; with no reference records, all were UNKNOWN / Not clearance. Status and text filters
 reduced the view to the expected single matching compound.
+An additional isolated Chromium session imported a JSON project containing benign ethanol through the molecule-workspace
+file input. The import endpoint returned HTTP 200; the UI displayed the new project, its CCO / C2H6O molecule row,
+and the message that one saved search entry was not restored. The file input change was dispatched using a browser
+`File`/`DataTransfer` object; native file-picker behavior and an export-to-file/import round trip were not tested.
+The API and Vite servers used an isolated temporary data directory, which was removed after the test.
 Dependency lock: regenerated from the installed Python 3.12 environment and installed in an isolated Python 3.12
 virtualenv; `pip check` reports no broken requirements. PyArrow pins to 19.0.1 alongside NumPy 1.26.4.
 The API integration test verifies `stock_info` identifies a submitted stock as `user_starters`; omitting the list
@@ -132,6 +137,6 @@ routes fabricated); evidence tab shows the local-only warning. Not automated in 
 * Useful aspirin/paracetamol retrosynthetic disconnections; observed searches return unsolved target-only trees.
 * End-to-end UI flows for route cancellation/failure and actual browser-produced PDF output.
 * Real Brave Search API calls (mocked HTTP only); OS keyring UI in a real desktop session.
-* Browser-generated PDF output, project JSON import, CI execution
+* Browser-generated PDF output, export-to-file/project-import round trip, CI execution
   on GitHub, and release ZIP.
 * ASKCOS/LARC licensing/model evaluation.
