@@ -15,3 +15,4 @@
 | ASKCOS / LARC | no | - | not evaluated |
 | OS keyring storage UI | partial | no | read path implemented |
 | ZIP release | no | - | |
+| Dependency lock | yes | yes (Python 3.12 install) | `requirements.lock` generated and the RDKit/AiZynthFinder ranges were resolved |

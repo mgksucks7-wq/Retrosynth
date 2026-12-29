@@ -127,10 +127,12 @@ or `frontend/dist`. Add a test for any change to screening, privacy guards or re
 |---|---|---|---|---|
 | 2026-12-28 | Claude Sonnet 5.5 | Initial backend, screening, evidence adapter, reports, AiZynthFinder adapter, React UI, scripts, docs | all | pytest 50 passed, 1 skipped; UI smoke test passed |
 | 2026-12-28 | Claude Sonnet 5.5 | Added this handoff file and its maintenance rules | AI_HANDOFF.md, README.md | none (docs only) |
+| 2026-12-28 | Copilot (GPT-5.2) | Fixed the dependency resolver conflict by constraining RDKit to the range required by AiZynthFinder 4.4.1; generated the exact lock | requirements.txt, requirements.lock | dependency install passed; pytest 50 passed, 1 skipped; API smoke passed |
 
 ## 11. Error log (append newest at the bottom; never delete, mark `fixed`)
 | Date | Author | What you tried | Exact error / symptom | Cause / status |
 |---|---|---|---|---|
 | 2026-12-28 | Claude Sonnet 5.5 | See section 5 for the errors from the initial build | - | Copy new entries here going forward |
+| 2026-12-28 | Copilot (GPT-5.2) | `pip install -r requirements-dev.txt` in a new Python 3.12 virtualenv | `ResolutionImpossible: aizynthfinder 4.4.1 requires rdkit>=2023.9.1,<2024.0.0; requirements.txt requested rdkit>=2024.3` | fixed; dependency range aligned in requirements.txt |
 
 Template row: `| YYYY-MM-DD | who | command or action | exact error text | cause; fixed / open / workaround |`

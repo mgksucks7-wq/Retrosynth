@@ -1,5 +1,15 @@
 # Test report
 
+## Latest verification
+
+Generated: 2026-12-28  |  Python 3.12.3  |  rdkit 2023.9.6
+Environment: local virtualenv (GPU present, AiZynthFinder 4.4.1 and models not active).
+
+Dependency install: passed after resolving the RDKit/AiZynthFinder constraint.
+pytest: 50 passed, 1 skipped.
+API smoke: `/api/status` served successfully on `127.0.0.1:8765`; local-only and missing-engine warnings were correct.
+Frontend build: not rerun because Node/npm is unavailable in this shell.
+
 Generated: 2026-12-28T22:21:04Z  |  Python 3.13.18  |  rdkit 2026.09.3
 Environment: cloud sandbox (not Pop!_OS, no GPU, no AiZynthFinder, no models).
 

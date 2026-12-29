@@ -6,4 +6,5 @@ node_modules/
 frontend/dist/
 dist/
 *.egg-info/
+.venv/
 MolecularAI/
