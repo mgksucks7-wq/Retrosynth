@@ -7,6 +7,9 @@ AiZynthFinder 4.4.1  |  NumPy 1.26.4  |  PyArrow 19.0.1  |  Node.js 20
 
 Backend: `./.venv/bin/pytest -q` -> **98 passed, 1 skipped** (8 third-party RDKit deprecation warnings; the real-engine test is separately run with the engine
 environment and model config available).
+The test suite passes, but the repository `.venv` is not a clean engine runtime: importing its installed PyArrow
+27.0.0 fails with `ImportError: pyarrow requires NumPy 2.0 or newer, found 1.26.4`. The AiZynthFinder environment
+uses the locked PyArrow 19.0.1 and imports successfully; real engine integration runs there.
 Real integration: `AIZYNTH_CONFIG=/home/johnapple/MolecularAI/models/aizynthfinder/config.yml micromamba run -n retrosynth .venv/bin/pytest -q -m integration tests/test_retro_integration.py -k real_search_and_cancel`
 -> **1 passed, 8 deselected**. This ran a configured-stock search, a user-starter-only custom-stock search, and
 verified process-group cancellation.

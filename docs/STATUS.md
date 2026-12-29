@@ -22,7 +22,9 @@
 | ZIP release | no | - | |
 | Dependency lock | yes | installed in an isolated Python 3.12 virtualenv; `pip check` clean | pins NumPy 1.26.4, PyArrow 19.0.1, and available `rpds-py` 2026.9.1 |
 
-Latest backend verification: `./.venv/bin/pytest -q` -> 98 passed, 1 skipped. With `AIZYNTH_CONFIG` and the engine
+Latest backend verification: `./.venv/bin/pytest -q` -> 98 passed, 1 skipped. The repository `.venv`'s PyArrow
+27.0.0 import fails against NumPy 1.26.4; tests do not require that import. The AiZynthFinder environment uses the
+locked PyArrow 19.0.1. With `AIZYNTH_CONFIG` and the engine
 environment on `PATH`, the real integration test -> 1 passed (search, custom user-stock selection, and process-group
 cancellation). In an isolated browser, a project-bound ibuprofen search completed with the real AiZynthFinder 4.4.1
 engine, showing 746 routes and a 3-reaction route tree. Route screening enumerated 14 unique compounds across

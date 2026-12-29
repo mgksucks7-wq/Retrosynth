@@ -13,7 +13,7 @@ boundary prevents testing; **UNVERIFIED** = evidence is insufficient.
 | ENV-01 | Detect target OS and report CPU, RAM, disk/free space | Pop!_OS 24.04, kernel, 32 CPUs, 62 GiB RAM, 458 GiB disk / 49 GiB free captured in baseline | PASS |
 | ENV-02 | Detect GPU model, VRAM and driver | `nvidia-smi`: RTX 4090 Laptop, 16,376 MiB, driver 620.85.02; dashboard reports same | PASS |
 | ENV-03 | Establish CUDA provider and GPU inference behavior | ONNX Runtime providers reported Azure and CPU, no CUDA; AiZynthFinder execution is not proven to use GPU | PARTIAL |
-| ENV-04 | Check Python environments, dependencies and integrity | Python 3.12.3 project venv; separate micromamba engine environment; `pip check` clean | PASS |
+| ENV-04 | Check Python environments, dependencies and integrity | Python 3.12.3 project venv; separate micromamba engine environment; `.venv` PyArrow 27.0.0 import fails against NumPy 1.26.4, while engine environment uses locked PyArrow 19.0.1 | PARTIAL |
 | ENV-05 | Verify installation does not alter system CUDA or driver | No driver/CUDA changes were made during this audit; installer was not run in a clean privileged environment | PARTIAL |
 | ENV-06 | Preserve unrelated user files and worktree changes | Pre-existing untracked `y/` was left untouched; audit data is under `/tmp`; no cleanup of user files | PASS |
 | ENV-07 | Confirm local-only binding and reject foreign origins | Isolated server bound to 127.0.0.1; Host/Origin and token checks tested in API suite | PASS |
@@ -72,7 +72,7 @@ boundary prevents testing; **UNVERIFIED** = evidence is insufficient.
 | SEC-02 | Prevent automatic network upload and require confirmed research query | local-only/no-request tests and GUI preview reviewed; no live query was issued | PASS |
 | SEC-03 | Protect API keys from responses/audit logs and store through OS keyring | Keyring success/failure tests verify no returned or logged secret | PASS |
 | SEC-04 | Validate uploads, sizes, identifiers and safe path behavior | Size limits and reference import hardening tested; all malformed molecule encodings/paths not independently exercised | PARTIAL |
-| INST-01 | Install/launch/doctor on target OS and verify dependency integrity | Prior host installation and launch checks, doctor, frontend build and clean `pip check` recorded | PASS |
+| INST-01 | Install/launch/doctor on target OS and verify dependency integrity | Prior host installation and launch checks, doctor and frontend build passed; repository `.venv` has a PyArrow/NumPy import mismatch | PARTIAL |
 | INST-02 | Detect missing engine/model/dependencies clearly | Doctor and diagnostics missing-file tests return explicit readiness errors; real model run also passed | PASS |
 | INST-03 | Fresh isolated/repeated/low-disk/interrupted install and recoverability | No clean-room install or interruption simulation in this audit; current root has 49 GiB free (89% used) | BLOCKED |
 | INST-04 | Verify uninstall preserves user data by default | Full uninstall not run to avoid changing/deleting host environment; cancellation path was previously tested | UNVERIFIED |

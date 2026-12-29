@@ -10,7 +10,7 @@ the repository's synthetic, explicitly non-regulatory sample CSV were used.
 | Backend regression | `./.venv/bin/pytest -q` — **98 passed, 1 skipped**, 8 third-party RDKit deprecation warnings. The default engine integration is skipped without its isolated config path. |
 | Real-engine integration | `AIZYNTH_CONFIG=/home/johnapple/MolecularAI/models/aizynthfinder/config.yml micromamba run -n retrosynth .venv/bin/pytest -q -m integration tests/test_retro_integration.py -k real_search_and_cancel` — **1 passed, 8 deselected**. |
 | Frontend | `micromamba run -p /tmp/retrosynth-node20 npm run build --prefix frontend` — TypeScript check and Vite production build passed (Vite 7.3.8). |
-| Dependencies | `pip check` — no broken requirements in the repository `.venv`; micromamba environment check passed at baseline. |
+| Dependencies | `pip check` reports no declared dependency conflicts, but importing repository `.venv` PyArrow 27.0.0 fails: `ImportError: pyarrow requires NumPy 2.0 or newer, found 1.26.4`. The AiZynthFinder environment uses locked PyArrow 19.0.1; its engine integration passed. |
 | Desktop launcher | Six focused launcher/shortcut tests pass; the app-menu and Desktop entries were installed for the current user and pass `desktop-file-validate`. |
 
 Focused route parser/screening regressions passed: **17 passed, 1 skipped**. The real solved-route fixture test

@@ -10,9 +10,9 @@ separate IDs.
 
 | Status | Count |
 |---|---:|
-| PASS | 42 |
+| PASS | 40 |
 | FAIL | 0 |
-| PARTIAL | 17 |
+| PARTIAL | 19 |
 | MISSING | 6 |
 | BLOCKED | 3 |
 | UNVERIFIED | 3 |
@@ -42,7 +42,9 @@ requirements remain release gaps.
 - **Python:** repository test venv 3.12.3; separate AiZynthFinder micromamba environment 3.12.16.
 - **Chemistry/engine:** RDKit 2023.09.6; AiZynthFinder 4.4.1 with local models/config; real search integration passed.
 - **ONNX/GPU:** ONNX Runtime 1.26.0 providers reported Azure and CPU, no CUDA provider. GPU inference is not claimed.
-- **Dependencies:** `pip check` clean; Vite production build and TypeScript check passed.
+- **Dependencies:** `pip check` reports no declared conflicts, but importing repository `.venv` PyArrow 27.0.0
+  fails against NumPy 1.26.4. The AiZynthFinder environment uses locked PyArrow 19.0.1; Vite production build and
+  TypeScript check passed.
 - **Database:** SQLite schema version 2; Alembic v1-to-current migration and pre-migration backup tests pass. Production DB migration preserved all 5 jobs; backup retained at `/home/johnapple/MolecularAI/retrosynth.pre-migration-20261229T224556.756052Z.sqlite3`. Automated restore is not implemented.
 
 ## Application results
@@ -50,7 +52,8 @@ requirements remain release gaps.
 - GUI and API launched on loopback; all existing tabs loaded.
 - Per-user Retrosynth app-menu and Desktop entries were installed; launcher behavior and desktop-file validation pass.
 - RDKit validation, local name resolution, screening and project persistence passed tested flows.
-- AiZynthFinder real search completed and cancellation worked; no useful synthesis route was demonstrated.
+- AiZynthFinder direct CLI aspirin search solved in 1 step; a corrected app ibuprofen search rendered a real
+  3-step route and cancellation worked. This is actual engine output, not independent chemistry validation.
 - Synthetic data correctly displayed as sample-only; missing/no-match data remained unknown/not-clearance.
 - HTML/CSV/JSON output generation passed tests; actual PDF file output and on-disk browser downloads remain unverified.
 - Local-only behavior passed mocked no-network checks. No external research request was sent.
