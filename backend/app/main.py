@@ -220,7 +220,9 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
             for job in jobs:
                 job.project_id = None
             s.delete(project)
-            return {"ok": True, "preserved_compounds": len(compounds), "preserved_jobs": len(jobs)}
+            result = {"ok": True, "preserved_compounds": len(compounds), "preserved_jobs": len(jobs)}
+        db.audit("project_deleted", {"project_id": project_id, **result})
+        return result
 
     @app.post("/api/molecule/validate")
     def validate(body: SmilesIn):
@@ -287,7 +289,8 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
             raise HTTPException(422, "CAS number fails checksum validation")
         res = screening.screen(s, inchikey=rec.inchikey, cas=cas, source_identifier=source_identifier,
                                name=name)
-        out = {"smiles": smiles, "name": name, "canonical_smiles": rec.canonical_smiles,
+        out = {"smiles": smiles, "name": name, "validation_status": "valid",
+               "canonical_smiles": rec.canonical_smiles,
                "formula": rec.formula, "mol_weight": rec.mol_weight, "inchikey": rec.inchikey,
                "screen": res.to_dict(), "reviewed": False,
                "fragment_note": rec.normalization_changes}
@@ -483,6 +486,26 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
     def retro_report(job_id: int, format: str = "html"):
         import datetime as dt
         data = route_screen_data(job_id)
+        if format == "json":
+            return {
+                "report_type": "retrosynthesis",
+                "generated_at": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                "disclaimer": DISCLAIMER,
+                "target": data["target"],
+                "search": {
+                    "job_id": data["job_id"], "engine": "AiZynthFinder",
+                    "engine_version": data["engine_version"], "config": data["config"],
+                    "rows": data["rows"],
+                },
+                "screening": {"overall": data["overall"], "compounds": data["compounds"]},
+                "data_versions": reports.dataset_versions(data["compounds"]),
+                "software_versions": reports.software_versions(),
+                "research_evidence_included": False,
+                "limitations": data["omissions"] + [
+                    "External research evidence is not linked to this search report.",
+                    data["route_note"],
+                ],
+            }
         if format == "html":
             generated_at = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
             return HTMLResponse(reports.build_html(
@@ -494,7 +517,7 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
             return PlainTextResponse(reports.build_route_csv(
                 data["compounds"], {key: data[key] for key in ("target", "config", "engine_version", "rows")}),
                 media_type="text/csv")
-        raise HTTPException(400, "format must be html or csv")
+        raise HTTPException(400, "format must be html, json, or csv")
 
     @app.get("/api/retro/jobs/{job_id}/log", response_class=PlainTextResponse)
     def retro_log(job_id: int):
@@ -512,11 +535,26 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
             items = [_screen_one(s, c.smiles, c.name, c.cas, c.source_identifier) for c in compounds]
         now = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
         overall = reports.overall_label(items)
+        if format == "json":
+            return {
+                "report_type": "screening",
+                "generated_at": now,
+                "disclaimer": DISCLAIMER,
+                "overall": overall,
+                "compounds": items,
+                "data_versions": reports.dataset_versions(items),
+                "software_versions": reports.software_versions(),
+                "research_evidence_included": False,
+                "limitations": [
+                    "External research evidence is not linked to this screening report.",
+                    "No match is not a safety determination or regulatory clearance.",
+                ],
+            }
         if format == "csv":
             return PlainTextResponse(reports.build_csv(items), media_type="text/csv")
         if format == "html":
             return HTMLResponse(reports.build_html(compounds=items, overall=overall, generated_at=now))
-        raise HTTPException(400, "format must be html or csv (PDF is not implemented)")
+        raise HTTPException(400, "format must be html, json, or csv (PDF uses browser print)")
 
     # ---- settings / privacy -------------------------------------------------------------
     @app.get("/api/settings")

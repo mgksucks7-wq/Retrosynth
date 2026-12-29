@@ -16,7 +16,8 @@ Target: Pop!_OS / Ubuntu 24.04 x86_64, Python 3.12 in a micromamba env named `re
 - Never fabricate routes or mock success in production code. Missing engine/models means HTTP 503.
 - Privacy: local-only ON and external search OFF by default, no telemetry, bind 127.0.0.1, confirm before any external query,
   never send project files or molecule lists to a third party.
-- Use benign molecules in tests and demos (aspirin `CC(=O)Oc1ccccc1C(=O)O`, ethanol `CCO`).
+- Use only these benign molecules in tests and demos: aspirin `CC(=O)Oc1ccccc1C(=O)O`,
+  ibuprofen `CC(C)Cc1ccc(cc1)C(C)C(=O)O`, paracetamol `CC(=O)Nc1ccc(O)cc1`, and ethanol `CCO`.
 
 ## Conventions
 - Subprocesses use argument arrays, never shell strings. Validate paths and inputs. Pydantic schemas on every API route.

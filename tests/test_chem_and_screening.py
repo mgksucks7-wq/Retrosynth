@@ -3,6 +3,7 @@ import pytest
 from backend.app import chem, reference_data, screening
 from backend.app.screening import (CONFLICTING, LISTED, NO_MATCH, POSSIBLE, UNKNOWN, NOT_CLEARANCE,
                                    ScreenResult, compliance_label)
+from conftest import SAMPLE
 
 
 # ---- RDKit ---------------------------------------------------------------------------
@@ -51,6 +52,8 @@ def test_exact_inchikey_and_cas_match(loaded_db):
         by_cas = screening.screen(s, cas="64-19-7")
         aspirin = screening.screen(s, inchikey="BSYNRYMUTXBXSQ-UHFFFAOYSA-N")
     assert by_key.status == LISTED and by_key.matches[0].kind == "inchikey"
+    assert by_key.matches[0].dataset_label == "sample"
+    assert len(by_key.matches[0].dataset_sha256) == 64
     assert by_cas.status == LISTED and by_cas.matches[0].kind == "cas"
     assert aspirin.status == LISTED and aspirin.matches[0].is_sample
 
@@ -131,6 +134,48 @@ def test_import_dedupes_and_records_checksum(db):
     assert rep.accepted == 1 and rep.warnings
     snap = reference_data.list_snapshots(db)[0]
     assert len(snap["sha256"]) == 64 and snap["is_sample"] is False
+
+
+def test_import_marks_synthetic_fixture_as_sample_without_checkbox(db):
+    rep = reference_data.import_reference(
+        db, SAMPLE.read_bytes(), SAMPLE.name, "uploaded QA fixture", is_sample=False
+    )
+
+    assert rep.accepted == 4 and rep.warnings
+    assert "labeled SAMPLE" in rep.warnings[0]
+    snapshot = reference_data.list_snapshots(db)[0]
+    assert snapshot["is_sample"] is True
+    with db.session() as session:
+        result = screening.screen(session, inchikey="LFQSCWFLJHTTHZ-UHFFFAOYSA-N")
+    assert result.status == CONFLICTING
+    assert all(match.is_sample for match in result.matches)
+
+
+@pytest.mark.parametrize("category", [
+    "reproductive_toxicity", "developmental_toxicity", "irritation", "sensitization",
+    "flammability_reactivity", "corrosivity", "environmental_toxicity",
+])
+def test_additional_hazard_categories_are_supported(category):
+    assert category in reference_data.CATEGORIES
+
+
+def test_reference_import_rejects_malformed_json_members(db):
+    with pytest.raises(ValueError, match="list of objects"):
+        reference_data.parse_rows(b'["not a record"]', "records.json")
+
+
+@pytest.mark.parametrize("inchikey,url", [
+    ("11111111111111-1111111111-1", "https://example.org/source"),
+    ("LFQSCWFLJHTTHZ-UHFFFAOYSA-N", "https://user:password@example.org/source"),
+    ("LFQSCWFLJHTTHZ-UHFFFAOYSA-N", "https://[broken/source"),
+    ("LFQSCWFLJHTTHZ-UHFFFAOYSA-N", "https://example.org:invalid/source"),
+])
+def test_reference_import_rejects_malformed_identifiers_and_source_urls(db, inchikey, url):
+    record = (f"inchikey,category,classification,source,source_url,retrieval_date,jurisdiction,evidence_quality\n"
+              f"{inchikey},carcinogenicity,test,source,{url},2026-01-01,US,high\n").encode()
+    result = reference_data.import_reference(db, record, "invalid.csv", "invalid")
+    assert result.errors and result.accepted == 0
+    assert reference_data.list_snapshots(db) == []
 
 
 def test_cas_checksum():

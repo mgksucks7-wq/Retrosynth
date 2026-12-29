@@ -20,7 +20,8 @@ See [docs/STATUS.md](docs/STATUS.md). Short version: backend, screening, evidenc
 tests work and pass here; saved molecules can be organized into projects; retrosynthesis requires the separately
 downloaded model data, and useful complete routes have not yet been demonstrated for the sample targets. Route
 reports can be printed or saved as PDF through the browser; the API does not generate PDF files. The web UI is an
-early version.
+early version. Screening provenance is reported with the imported dataset label and SHA-256; HTML, CSV, and JSON
+report exports are supported. Live research evidence is not automatically associated with reports.
 
 ## Quick start (Pop!_OS / Ubuntu 24.04, x86_64)
 ```bash
@@ -29,6 +30,9 @@ scripts/download_models.sh    # official AiZynthFinder model/stock assets; asks 
 scripts/doctor.sh             # reports exactly what is missing
 scripts/launch.sh             # http://127.0.0.1:8765 (loopback only)
 ```
+The installer adds a **Retrosynth** app-menu entry and, when `~/Desktop` exists, a clickable Desktop icon.
+Clicking it starts the local server and opens the browser UI; use `scripts/open_app.py` to launch it manually.
+Closing the terminal window stops the server.
 Development without the engine: `pip install -r requirements-dev.txt && pytest`
 (tests that need the real engine are skipped, never faked).
 

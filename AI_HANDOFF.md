@@ -18,7 +18,7 @@ flattering. Where something is unverified, it says so.
 ## 1. What this project is
 **Retrosynth**: a local-first (Pop!_OS / Ubuntu 24.04, x86_64) molecular research workstation.
 RDKit structure validation, retrosynthesis search through AiZynthFinder, hazard/regulatory
-screening against user-supplied source-attributed data, optional live evidence lookup, HTML/CSV reports.
+screening against user-supplied source-attributed data, optional live evidence lookup, and HTML/CSV/JSON reports.
 Original spec: the owner's "Master Build Prompt: Fully Functional Local Molecular AI Workstation"
 (not stored in the repo; its requirements are summarized below).
 
@@ -38,7 +38,9 @@ Continuing the build? Use the ready-made prompt in `docs/CONTINUE_BUILD_PROMPT.m
 6. Privacy: local-only mode ON and external search OFF by default. No telemetry. Any external query
    must be previewed and confirmed. Never send project files or molecule lists to a search API.
 7. Bind to 127.0.0.1 only. Subprocesses use argument arrays, never shell strings.
-8. Be honest in status docs: implemented vs tested vs untested vs unavailable.
+8. Use only aspirin (`CC(=O)Oc1ccccc1C(=O)O`), ibuprofen (`CC(C)Cc1ccc(cc1)C(C)C(=O)O`),
+   paracetamol (`CC(=O)Nc1ccc(O)cc1`), and ethanol (`CCO`) as test/demo targets.
+9. Be honest in status docs: implemented vs tested vs untested vs unavailable.
 
 ## 3. Layout
 ```
@@ -51,11 +53,11 @@ backend/app/
   evidence.py        Brave Search adapter: guards, confirm, rate limit, cache, domain allowlist
   name_resolver.py  Local OPSIN name-to-SMILES conversion; no network calls
   retro.py           AiZynthFinder adapter: diagnostics, JobRunner (subprocess, cancel, timeout, user starter stock)
-  reports.py         HTML (Jinja2, autoescape) and CSV
+  reports.py         HTML (Jinja2, autoescape), CSV, and JSON report data
   main.py            FastAPI app, Host/Origin checks, all /api routes
 frontend/            React + TS + Vite single-page UI (builds to frontend/dist, served by FastAPI)
-tests/               pytest (76 passed, 1 skipped in the current test environment; see reports/TEST_REPORT.md)
-scripts/             install, download_models, doctor, launch, uninstall, freeze
+tests/               pytest (95 passed, 1 skipped in the current test environment; see reports/TEST_REPORT.md)
+scripts/             install, download_models, doctor, launch, clickable desktop entry, uninstall, freeze
 docs/                ADR-001, STATUS, INSTALL, TROUBLESHOOTING, LICENSES, EVIDENCE
 reports/             TEST_REPORT.md
 ```
@@ -87,6 +89,7 @@ no candidate disconnection: it was not in stock, and the engine returned a one-n
 - ASKCOS / LARC integration (not evaluated). Graph library for routes (UI uses a nested list).
 - Project JSON download/import round-trip is not automated; JSON export currently acts as a backup, not an import format.
 - GitHub Actions workflow has been added but not observed running on GitHub; full release archive/acceptance pass remains.
+- Local LLM, database backup/restore, identity lookup by CAS, and live research evidence linked to reports.
 
 **Still not verified end-to-end:**
 - Full environment removal by `uninstall.sh` (only its safe cancellation path was exercised).
@@ -130,7 +133,7 @@ no candidate disconnection: it was not in stock, and the engine returned a one-n
 ## 8. Suggested next steps (in order)
 1. Verify model/stock license terms before any redistribution; assets are already downloaded locally and excluded from Git.
 2. Investigate why benign targets produce no useful retrosynthetic disconnections; do not report an unsolved tree as a route.
-3. Complete and automate the project JSON export/download flow; JSON import is not implemented.
+3. Project JSON export exists but JSON import/restore and a complete on-disk browser download round-trip are not implemented/verified.
 4. Adopt a migration framework before further persisted-schema changes.
 5. Evaluate ASKCOS/LARC licensing and model requirements without integrating until approved.
 6. Keep `docs/STATUS.md` and `reports/TEST_REPORT.md` truthful after each change.
@@ -154,6 +157,9 @@ or `frontend/dist`. Add a test for any change to screening, privacy guards or re
 | 2026-12-29 | Copilot (Copilot SDK in VS Code) | Added offline OPSIN name-to-SMILES conversion for the target input, checksum-pinned installation, and an aspirin alias; chemical text stays local. | backend/app/name_resolver.py, backend/app/main.py, backend/app/config.py, frontend/src/App.tsx, scripts, tests, docs | pytest 71 passed, 1 skipped; local API and UI resolved ethanol and aspirin to RDKit-valid structures; frontend build passed. |
 | 2026-12-29 | Copilot (Copilot SDK in VS Code) | Added saved-molecule projects with linked retrosynthesis history and backward-compatible v1-to-v2 SQLite migration, project JSON export, safe deletion, reliable browser downloads, explicit engine startup errors, and target-in-stock explanation; corrected stale guidance and doctor OPSIN override handling. | backend/app/db.py, backend/app/main.py, backend/app/retro.py, frontend/src/App.tsx, scripts/doctor.sh, tests, README.md, docs, reports | pytest 75 passed, 1 skipped; frontend build, real engine integration, and local launch passed; browser project create/save, SMI inventory import, and search-history reopen worked; a real search correctly explained that acetic acid was already in zinc stock but no precursor route was returned. |
 | 2026-12-29 | Copilot (Copilot SDK in VS Code) | Retrosynthesis now automatically tries offline OPSIN when a target is not valid SMILES, so supported plaintext names can be submitted directly; documented why the local ethanol search remains unsolved. | backend/app/main.py, tests/test_evidence_api_reports.py, docs, reports | pytest 76 passed, 1 skipped; frontend build passed; live browser submission of `ethanol` resolved locally to CCO and returned the engine's unsolved target-only result without claiming a route. |
+| 2026-12-29 | Copilot (Copilot SDK in VS Code) | Completed the first full audit pass: expanded supported hazard categories, validated reference JSON/URLs/InChIKeys, attached dataset label/hash to findings and HTML/CSV/JSON reports, added JSON report export, audited project deletion, and corrected the route-screen punctuation. | backend/app/screening.py, backend/app/reference_data.py, backend/app/reports.py, backend/app/main.py, frontend/src/App.tsx, tests, docs, QA | Final test totals and audit evidence are recorded in `QA/TEST_RESULTS.md`; useful synthesis route, official datasets, direct PDF output, and research-to-report linkage remain unavailable or unverified. |
+| 2026-12-29 | Copilot (Copilot SDK in VS Code) | Added a per-user clickable app-menu/Desktop launcher that reuses a local server or starts Retrosynth and opens the browser; installer adds it and uninstaller removes only managed entries. | scripts/open_app.py, scripts/install_desktop_entry.py, scripts/install.sh, scripts/uninstall.sh, tests, docs | Launcher tests pass; generated desktop entries pass `desktop-file-validate`; full backend suite rechecked. |
+| 2026-12-29 | Copilot (Copilot SDK in VS Code) | Reviewed the supplied ZIP and read-only production database; automatically label uploaded records as SAMPLE when explicit synthetic-data markers or reserved `.invalid` source domains are present, and show import warnings in the UI. | backend/app/reference_data.py, frontend/src/App.tsx, tests/test_chem_and_screening.py, AI_HANDOFF.md | 95 passed, 1 skipped; frontend build passed. |
 
 ## 11. Error log (append newest at the bottom; never delete, mark `fixed`)
 | Date | Author | What you tried | Exact error / symptom | Cause / status |
@@ -175,5 +181,12 @@ or `frontend/dist`. Add a test for any change to screening, privacy guards or re
 | 2026-12-29 | Copilot (Copilot SDK in VS Code) | Test attempted to send a non-ASCII bearer token through HTTPX | `UnicodeEncodeError: 'ascii' codec can't encode character '\\U0001f512' in position 7: ordinal not in range(128)` | test input was invalid for HTTP headers; removed the non-ASCII case and retained byte-based constant-time token comparison |
 | 2026-12-29 | Copilot (Copilot SDK in VS Code) | `micromamba run -n node20 npm run build --prefix frontend` | `critical libmamba The given prefix does not exist: "/home/johnapple/micromamba/envs/node20"` | fixed; Node 20 environment is at `/tmp/retrosynth-node20`; build passed using `micromamba run -p /tmp/retrosynth-node20 ...` |
 | 2026-12-29 | Copilot (Copilot SDK in VS Code) | Looked up OPSIN release using the assumed GitHub tag `2.10.0` | GitHub API returned HTTP 404 | fixed; actual release tag is `opsin-2.10.0`; its jar asset and published SHA-256 were verified before installation. |
+| 2026-12-29 | Copilot (Copilot SDK in VS Code) | First browser attempt to export the new JSON format against the already-running isolated QA server | `400 Bad Request: format must be html or csv (PDF is not implemented)` | stale server process had loaded pre-change code; restarted that isolated worker against the same preserved test data, then confirmed the JSON endpoint returned 200 and created a browser blob download link. |
+| 2026-12-29 | Copilot (Copilot SDK in VS Code) | `git pull --ff-only origin main` | `error: Your local changes to the following files would be overwritten by merge: AI_HANDOFF.md`<br>`Please commit your changes or stash them before you merge.`<br>`Aborting` | local tracked audit changes blocked the pull; preserving them in a tested commit before retrying. |
+| 2026-12-29 | Copilot (Copilot SDK in VS Code) | First focused regression run after adding the synthetic-marker test | `NameError: name 'SAMPLE' is not defined` | fixed by importing the shared test fixture from `conftest.py`. |
+| 2026-12-29 | Copilot (Copilot SDK in VS Code) | Synthetic-marker regression initially expected a non-conflicting status | `AssertionError: assert 'conflicting_records' == 'listed'` | fixed test expectation: the fixture intentionally contains two conflicting ethanol records; both now must be marked sample. |
+| 2026-12-29 | Copilot (Copilot SDK in VS Code) | Read-only inspection of production job 1's saved engine log | `ImportError: pyarrow requires NumPy 2.0 or newer, found 1.26.4` | historical job startup failure. Current `retrosynth` environment uses PyArrow 19.0.1 with NumPy 1.26.4; both imports and `pip check` pass. |
+| 2026-12-29 | Copilot (Copilot SDK in VS Code) | Initial host-PATH probes for Python, Micromamba, Node.js, and engine Python | `/bin/bash: line 1: python: command not found`<br>`/home/johnapple/micromamba/bin/micromamba: No such file or directory`<br>`/usr/bin/env: ‘node’: No such file or directory`<br>`/bin/bash: line 1: /home/johnapple/.venv/bin/python: No such file or directory` | command paths corrected to repository `.venv`, `/home/johnapple/.local/bin/micromamba`, and `/tmp/retrosynth-node20`; build and tests pass. |
+| 2026-12-29 | Copilot (Copilot SDK in VS Code) | `git diff --cached --check` | `QA/FINAL_ACCEPTANCE_REPORT.md:3: trailing whitespace.` | fixed by removing trailing spaces from the generated report. |
 
 Template row: `| YYYY-MM-DD | who | command or action | exact error text | cause; fixed / open / workaround |`

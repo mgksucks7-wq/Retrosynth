@@ -32,7 +32,9 @@ DISCLAIMER = "Screening result - not legal advice or regulatory clearance."
 
 CATEGORIES = {
     "carcinogenicity", "mutagenicity", "acute_toxicity", "chronic_toxicity",
-    "environmental_hazard", "flammability_reactivity", "regulatory",
+    "reproductive_toxicity", "developmental_toxicity", "environmental_hazard",
+    "environmental_toxicity", "irritation", "sensitization", "corrosivity",
+    "flammability_reactivity", "regulatory",
 }
 
 _CAS_RE = re.compile(r"^\d{2,7}-\d{2}-\d$")
@@ -65,6 +67,8 @@ class Match:
     notes: str | None
     is_sample: bool
     record_id: int
+    dataset_label: str
+    dataset_sha256: str
 
 
 @dataclass
@@ -79,10 +83,14 @@ class ScreenResult:
         return asdict(self)
 
 
-def _match(rec: ReferenceRecord, kind: str, sample: bool) -> Match:
-    return Match(kind, rec.category, rec.classification, rec.source, rec.source_url,
-                 rec.publication_date, rec.retrieval_date, rec.jurisdiction,
-                 rec.evidence_quality, rec.notes, sample, rec.id)
+def _match(rec: ReferenceRecord, kind: str, snapshot: ReferenceSnapshot) -> Match:
+    return Match(
+        kind=kind, category=rec.category, classification=rec.classification, source=rec.source,
+        source_url=rec.source_url, publication_date=rec.publication_date,
+        retrieval_date=rec.retrieval_date, jurisdiction=rec.jurisdiction,
+        evidence_quality=rec.evidence_quality, notes=rec.notes, is_sample=snapshot.is_sample,
+        record_id=rec.id, dataset_label=snapshot.label, dataset_sha256=snapshot.sha256,
+    )
 
 
 def active_record_count(s: Session) -> int:
@@ -93,7 +101,7 @@ def active_record_count(s: Session) -> int:
 
 def screen(s: Session, *, inchikey: str | None = None, cas: str | None = None,
            source_identifier: str | None = None, name: str | None = None) -> ScreenResult:
-    q = (select(ReferenceRecord, ReferenceSnapshot.is_sample)
+    q = (select(ReferenceRecord, ReferenceSnapshot)
          .join(ReferenceSnapshot, ReferenceRecord.snapshot_id == ReferenceSnapshot.id)
          .where(ReferenceSnapshot.active.is_(True)))
     rows = s.execute(q).all()
@@ -104,13 +112,13 @@ def screen(s: Session, *, inchikey: str | None = None, cas: str | None = None,
     exact: list[Match] = []
     name_hits: list[Match] = []
     nn = norm_name(name)
-    for rec, sample in rows:
+    for rec, snapshot in rows:
         if inchikey and rec.inchikey and rec.inchikey.upper() == inchikey.upper():
-            exact.append(_match(rec, "inchikey", sample)); continue
+            exact.append(_match(rec, "inchikey", snapshot)); continue
         if cas and rec.cas and rec.cas.strip() == cas.strip():
-            exact.append(_match(rec, "cas", sample)); continue
+            exact.append(_match(rec, "cas", snapshot)); continue
         if source_identifier and rec.source_identifier and rec.source_identifier == source_identifier:
-            exact.append(_match(rec, "source_identifier", sample)); continue
+            exact.append(_match(rec, "source_identifier", snapshot)); continue
         if nn:
             names = {norm_name(rec.name)}
             if rec.aliases:
@@ -119,7 +127,7 @@ def screen(s: Session, *, inchikey: str | None = None, cas: str | None = None,
                 except json.JSONDecodeError:
                     pass
             if nn in names - {""}:
-                name_hits.append(_match(rec, "name", sample))
+                    name_hits.append(_match(rec, "name", snapshot))
 
     if exact:
         classes = {(m.category, m.classification) for m in exact}

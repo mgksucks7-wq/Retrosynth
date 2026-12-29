@@ -5,9 +5,11 @@ import csv
 import hashlib
 import io
 import json
+import re
 import shutil
 from dataclasses import dataclass, field
 from pathlib import Path
+from urllib.parse import urlparse
 
 from sqlalchemy import select
 
@@ -19,6 +21,16 @@ REQUIRED = ["category", "classification", "source", "source_url", "retrieval_dat
 IDENTIFIERS = ["inchikey", "cas", "source_identifier", "name"]
 OPTIONAL = ["aliases", "publication_date", "notes"]
 MAX_BYTES = 50 * 1024 * 1024
+
+_SAMPLE_MARKERS = (
+    "sample test data",
+    "sample test classification",
+    "qa synthetic sample",
+    "not a real regulatory entry",
+    "not a real source",
+    "fabricated test row",
+    "fabricated conflicting test row",
+)
 
 
 @dataclass
@@ -44,15 +56,24 @@ def _validate_row(i: int, row: dict, rep: ImportReport) -> bool:
     if row["category"] not in CATEGORIES:
         rep.errors.append(f"row {i}: unknown category {row['category']!r}")
         return False
-    if not row["source_url"].startswith(("http://", "https://")):
-        rep.errors.append(f"row {i}: source_url must be http(s)")
+    try:
+        parsed_url = urlparse(row["source_url"].strip())
+        port = parsed_url.port
+        valid_url = (parsed_url.scheme in {"http", "https"} and bool(parsed_url.hostname) and
+                     parsed_url.username is None and parsed_url.password is None and
+                     not any(char.isspace() for char in parsed_url.netloc) and
+                     (port is None or 1 <= port <= 65535))
+    except ValueError:
+        valid_url = False
+    if not valid_url:
+        rep.errors.append(f"row {i}: source_url must be an absolute http(s) URL without credentials")
         return False
     cas = (row.get("cas") or "").strip()
     if cas and not valid_cas(cas):
         rep.errors.append(f"row {i}: invalid CAS number {cas!r}")
         return False
     ik = (row.get("inchikey") or "").strip()
-    if ik and not (len(ik) == 27 and ik[14] == "-" and ik[25] == "-"):
+    if ik and not re.fullmatch(r"[A-Z]{14}-[A-Z]{10}-[A-Z]", ik.upper()):
         rep.errors.append(f"row {i}: malformed InChIKey {ik!r}")
         return False
     return True
@@ -66,15 +87,39 @@ def parse_rows(data: bytes, filename: str) -> list[dict]:
         rows = json.loads(text)
         if not isinstance(rows, list):
             raise ValueError("JSON must be a list of objects")
+        if any(not isinstance(row, dict) for row in rows):
+            raise ValueError("JSON must be a list of objects")
         return [{k: ("" if v is None else (json.dumps(v) if isinstance(v, list) else str(v)))
                  for k, v in r.items()} for r in rows]
     return list(csv.DictReader(io.StringIO(text)))
+
+
+def _contains_synthetic_markers(rows: list[dict]) -> bool:
+    for row in rows:
+        if (row.get("evidence_quality") or "").strip().casefold() == "sample":
+            return True
+        if any(marker in str(value).casefold() for value in row.values() if value
+               for marker in _SAMPLE_MARKERS):
+            return True
+        try:
+            hostname = (urlparse((row.get("source_url") or "").strip()).hostname or "").casefold()
+        except ValueError:
+            hostname = ""
+        if hostname == "invalid" or hostname.endswith(".invalid"):
+            return True
+    return False
 
 
 def import_reference(db: Database, data: bytes, filename: str, label: str,
                      is_sample: bool = False, snapshots_dir: Path | None = None) -> ImportReport:
     rep = ImportReport()
     rows = parse_rows(data, filename)
+    synthetic_markers = _contains_synthetic_markers(rows)
+    if synthetic_markers and not is_sample:
+        is_sample = True
+        rep.warnings.append(
+            "Synthetic/test-data markers detected; this snapshot is labeled SAMPLE and is not regulatory evidence."
+        )
     good: list[dict] = []
     seen: set[tuple] = set()
     for i, row in enumerate(rows, start=2):  # row 1 is the CSV header

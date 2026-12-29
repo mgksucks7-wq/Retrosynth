@@ -7,6 +7,9 @@
    It downloads model and stock assets; size varies by upstream release. Read the upstream data terms first
    (docs/LICENSES.md).
 4. `scripts/doctor.sh` - lists anything missing. `scripts/launch.sh` - serves on 127.0.0.1:8765.
+   The installer also adds a per-user **Retrosynth** app-menu entry and a clickable `~/Desktop` icon when that
+   folder exists. Clicking it starts the local server and opens the browser; the terminal window shows logs and
+   `Ctrl+C` stops the server. If the shortcut is not present, run `python3 scripts/install_desktop_entry.py`.
 The installer, public model download, and `doctor.sh` were run on Pop!_OS 24.04. A real aspirin search completed
 but returned an unsolved target-only tree; this is not evidence that the planner can produce a useful disconnection.
 The browser UI has been manually exercised against the local API and engine, and `launch.sh` was verified serving

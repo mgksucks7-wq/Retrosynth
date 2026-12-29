@@ -5,7 +5,7 @@
 Generated: 2026-12-29  |  Pop!_OS 24.04  |  Python 3.12.16
 AiZynthFinder 4.4.1  |  NumPy 1.26.4  |  PyArrow 19.0.1  |  Node.js 20
 
-Backend: `./.venv/bin/pytest -q` -> **76 passed, 1 skipped** (the real-engine test is separately run with the engine
+Backend: `./.venv/bin/pytest -q` -> **95 passed, 1 skipped** (the real-engine test is separately run with the engine
 environment and model config available).
 Real integration: `AIZYNTH_CONFIG=/home/johnapple/MolecularAI/models/aizynthfinder/config.yml micromamba run -n retrosynth .venv/bin/pytest -q -m integration tests/test_retro_integration.py -k real_search_and_cancel`
 -> **1 passed, 8 deselected**. This ran a configured-stock search, a user-starter-only custom-stock search, and
@@ -33,7 +33,10 @@ displayed UNKNOWN / Not clearance without reference data; text filtering to an a
 Local SMI upload was manually tested in the browser; CSV/SDF/MOL upload is implemented and type-checked but not
 separately browser-tested. The earlier aspirin search also remained an unsolved target-only tree. No useful
 synthesis route has been demonstrated.
-The real output parser is also covered by a trimmed fixture.
+The real output parser is also covered by a trimmed fixture. Screening and route JSON reports include source snapshot
+labels and SHA-256 values; the API tests parse both output types, and the isolated browser generated report blob links.
+The per-user clickable desktop launcher is installed and desktop-file validation passes; its startup/reuse behavior
+is covered by six focused tests.
 Model/stock assets are installed locally. The AiZynthFinder code is MIT; separate model/stock asset terms could not
 be verified, so assets are not redistributed. Browser print-to-PDF controls and print CSS are implemented; actual
 browser PDF output is not automated. The API intentionally does not return a PDF.

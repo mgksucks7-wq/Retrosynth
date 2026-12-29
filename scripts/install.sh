@@ -58,3 +58,6 @@ fi
 
 say "Done. Models are NOT downloaded yet. Run: scripts/download_models.sh"
 echo "Then: scripts/doctor.sh   and   scripts/launch.sh"
+
+say "Desktop application shortcut"
+python3 "$ROOT/scripts/install_desktop_entry.py"

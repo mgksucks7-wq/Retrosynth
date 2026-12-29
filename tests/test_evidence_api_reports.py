@@ -1,3 +1,4 @@
+import csv
 import json
 
 import httpx
@@ -162,6 +163,7 @@ def test_project_molecule_lifecycle_preserves_records_when_project_deleted(clien
 
     deleted = client.delete(f"/api/projects/{project['id']}")
     assert deleted.json() == {"ok": True, "preserved_compounds": 1, "preserved_jobs": 1}
+    assert any(a["action"] == "project_deleted" for a in client.get("/api/audit").json())
     assert client.get(f"/api/projects/{project['id']}").status_code == 404
     with db.session() as session:
         compound = session.get(Compound, saved.json()["compound_id"])
@@ -334,8 +336,20 @@ def test_reports_reproducible_and_escaped(client):
     assert a == b and "<script>alert(1)</script>" not in a and "&lt;script&gt;" in a
     assert "Screening result - not legal advice" in a and "No route data included" in a
     assert "@media print" in a
+    assert "Validation status" in a and "External research evidence is not linked" in a
     assert "YES - not regulatory" in a and 'href="https://example.invalid/sample"' in a
+    assert "sample" in a and "SHA-256" in a
     c1, c2 = reports.build_csv(items), reports.build_csv(items)
     assert c1 == c2 and c1.splitlines()[0].startswith("smiles,canonical_smiles")
-    assert client.post("/api/report?format=csv", json=body).status_code == 200
+    screening_csv = client.post("/api/report?format=csv", json=body)
+    assert screening_csv.status_code == 200
+    csv_rows = list(csv.DictReader(screening_csv.text.splitlines()))
+    assert len(csv_rows) == 2 and all(None not in row for row in csv_rows)
+    assert csv_rows[0]["dataset_label"] == "s" and csv_rows[0]["dataset_sha256"]
+    json_report = client.post("/api/report?format=json", json=body).json()
+    assert json_report["report_type"] == "screening"
+    assert json_report["research_evidence_included"] is False
+    assert json_report["data_versions"][0]["label"] == "s"
+    assert json_report["compounds"][0]["validation_status"] == "valid"
+    assert json_report["compounds"][0]["screen"]["matches"][0]["dataset_sha256"]
     assert client.post("/api/report?format=pdf", json=body).status_code == 400

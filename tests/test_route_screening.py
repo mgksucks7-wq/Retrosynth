@@ -1,4 +1,5 @@
 import gzip
+import csv
 import json
 from pathlib import Path
 
@@ -101,6 +102,15 @@ def test_route_report_requires_completed_job_and_contains_real_job_data(client, 
     csv_response = client.get(f"/api/retro/jobs/{job_id}/report?format=csv")
     assert csv_response.status_code == 200 and "record_type,route_index,target" in csv_response.text
     assert "route_tree" in csv_response.text and ASPIRIN in csv_response.text
+    route_csv = list(csv.DictReader(csv_response.text.splitlines()))
+    assert any(row["dataset_label"] == "sample only" and row["dataset_sha256"] for row in route_csv)
+    assert all(len(row) == len(route_csv[0]) for row in route_csv)
+    json_report = client.get(f"/api/retro/jobs/{job_id}/report?format=json").json()
+    assert json_report["report_type"] == "retrosynthesis"
+    assert json_report["search"]["engine_version"] == "test-fixture"
+    assert json_report["data_versions"][0]["label"] == "sample only"
+    assert json_report["screening"]["compounds"][0]["validation_status"] == "valid"
+    assert json_report["research_evidence_included"] is False
     assert "not clearance" in reports.overall_label(
         [{"screen": {"status": "no_exact_match"}, "reviewed": False}]
     ).lower()

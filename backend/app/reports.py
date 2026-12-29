@@ -39,16 +39,18 @@ table,.banner{break-inside:avoid}a{color:inherit;text-decoration:none}}</style><
 <h3>{{ c.name or c.smiles }}</h3>
 <table>
 <tr><th>Input SMILES</th><td>{{ c.smiles }}</td></tr>
+<tr><th>Validation status</th><td>{{ c.validation_status }}</td></tr>
 <tr><th>Canonical SMILES</th><td>{{ c.canonical_smiles }}</td></tr>
 <tr><th>Formula / MW</th><td>{{ c.formula }} / {{ c.mol_weight }}</td></tr>
 <tr><th>InChIKey</th><td>{{ c.inchikey }}</td></tr>
 <tr><th>Screening status</th><td><strong>{{ c.screen.status }}</strong> - {{ c.screen.label }}</td></tr>
 <tr><th>Reviewed</th><td>{{ 'yes' if c.reviewed else 'no' }}</td></tr>
 </table>
-{% if c.screen.matches %}<table><tr><th>Match type</th><th>Category</th><th>Classification</th><th>Source</th><th>Jurisdiction</th><th>Published</th><th>Retrieved</th><th>Evidence</th><th>Sample data</th></tr>
+{% if c.screen.matches %}<table><tr><th>Match type</th><th>Category</th><th>Classification</th><th>Source</th><th>Jurisdiction</th><th>Published</th><th>Retrieved</th><th>Evidence</th><th>Dataset version</th><th>Sample data</th></tr>
 {% for m in c.screen.matches %}<tr><td>{{ m.kind }}</td><td>{{ m.category }}</td><td>{{ m.classification }}</td>
 <td><a href="{{ m.source_url }}" rel="noopener">{{ m.source }}</a></td><td>{{ m.jurisdiction }}</td>
-<td>{{ m.publication_date or '' }}</td><td>{{ m.retrieval_date }}</td><td>{{ m.evidence_quality }}</td><td>{{ 'YES - not regulatory' if m.is_sample else 'no' }}</td></tr>{% endfor %}</table>{% endif %}
+<td>{{ m.publication_date or '' }}</td><td>{{ m.retrieval_date }}</td><td>{{ m.evidence_quality }}</td>
+<td>{{ m.dataset_label }} (SHA-256 {{ m.dataset_sha256 }})</td><td>{{ 'YES - not regulatory' if m.is_sample else 'no' }}</td></tr>{% endfor %}</table>{% endif %}
 {% endfor %}
 {% if evidence %}<h2>Live evidence (leads only, confirm on source)</h2>
 <table><tr><th>Title</th><th>Domain</th><th>Official allowlist</th><th>Provider</th><th>Query</th><th>Retrieved</th></tr>
@@ -66,29 +68,37 @@ table,.banner{break-inside:avoid}a{color:inherit;text-decoration:none}}</style><
 def build_html(*, compounds: list[dict], overall: str, generated_at: str, evidence: list[dict] | None = None,
                route: dict | None = None, route_note: str = "", omissions: list[str] | None = None,
                versions: dict | None = None) -> str:
+    report_omissions = list(omissions or [
+        "Reagents/solvents not listed by the engine output were not screened.",
+    ])
+    if not evidence:
+        report_omissions.append("External research evidence is not linked to this report.")
     return _TEMPLATE.render(compounds=compounds, overall=overall, generated_at=generated_at,
                             evidence=evidence or [], route=route, route_note=route_note,
-                            omissions=omissions or ["Reagents/solvents not listed by the engine output were not screened."],
+                            omissions=report_omissions,
                             versions=versions or software_versions(), disclaimer=DISCLAIMER)
 
 
 def build_csv(compounds: list[dict]) -> str:
     buf = io.StringIO()
     w = csv.writer(buf, lineterminator="\n")
-    w.writerow(["smiles", "canonical_smiles", "inchikey", "status", "label", "reviewed",
+    w.writerow(["smiles", "canonical_smiles", "inchikey", "validation_status", "status", "label", "reviewed",
                 "match_kind", "category", "classification", "source", "source_url",
-                "jurisdiction", "publication_date", "retrieval_date", "evidence_quality", "is_sample"])
+                "jurisdiction", "publication_date", "retrieval_date", "evidence_quality",
+                "dataset_label", "dataset_sha256", "is_sample"])
     for c in compounds:
-        base = [c["smiles"], c.get("canonical_smiles", ""), c.get("inchikey", ""), c["screen"]["status"],
+        base = [c["smiles"], c.get("canonical_smiles", ""), c.get("inchikey", ""),
+                c.get("validation_status", ""), c["screen"]["status"],
                 c["screen"]["label"], "yes" if c.get("reviewed") else "no"]
         ms = c["screen"]["matches"] or [None]
         for m in ms:
             if m is None:
-                w.writerow(base + [""] * 10)
+                w.writerow(base + [""] * 12)
             else:
                 w.writerow(base + [m["kind"], m["category"], m["classification"], m["source"],
                                    m["source_url"], m["jurisdiction"], m["publication_date"] or "",
-                                   m["retrieval_date"], m["evidence_quality"], m["is_sample"]])
+                                   m["retrieval_date"], m["evidence_quality"], m["dataset_label"],
+                                   m["dataset_sha256"], m["is_sample"]])
     return buf.getvalue()
 
 
@@ -96,18 +106,32 @@ def build_route_csv(compounds: list[dict], route: dict) -> str:
     buf = io.StringIO()
     w = csv.writer(buf, lineterminator="\n")
     w.writerow(["record_type", "route_index", "target", "smiles", "canonical_smiles", "inchikey",
-                "status", "label", "reviewed", "engine_version", "config_json", "route_tree_json"])
+                "validation_status", "status", "label", "reviewed", "match_kind", "category", "classification",
+                "source", "source_url", "jurisdiction", "retrieval_date", "evidence_quality",
+                "dataset_label", "dataset_sha256", "is_sample", "engine_version", "config_json",
+                "route_tree_json"])
     config = route.get("config", {})
     for compound in compounds:
         screen = compound["screen"]
-        w.writerow(["compound", "", route["target"], compound["smiles"], compound.get("canonical_smiles", ""),
-                    compound.get("inchikey", ""), screen["status"], screen["label"],
-                    "yes" if compound.get("reviewed") else "no", route.get("engine_version", ""),
-                    json.dumps(config, sort_keys=True, separators=(",", ":"), ensure_ascii=False), ""])
+        matches = screen["matches"] or [None]
+        for match in matches:
+            w.writerow(["compound", "", route["target"], compound["smiles"], compound.get("canonical_smiles", ""),
+                        compound.get("inchikey", ""), compound.get("validation_status", ""),
+                        screen["status"], screen["label"],
+                        "yes" if compound.get("reviewed") else "no",
+                        match.get("kind", "") if match else "", match.get("category", "") if match else "",
+                        match.get("classification", "") if match else "", match.get("source", "") if match else "",
+                        match.get("source_url", "") if match else "", match.get("jurisdiction", "") if match else "",
+                        match.get("retrieval_date", "") if match else "",
+                        match.get("evidence_quality", "") if match else "",
+                        match.get("dataset_label", "") if match else "",
+                        match.get("dataset_sha256", "") if match else "",
+                        match.get("is_sample", "") if match else "", route.get("engine_version", ""),
+                        json.dumps(config, sort_keys=True, separators=(",", ":"), ensure_ascii=False), ""])
     for row in route.get("rows", []):
         for route_index, tree in enumerate(row.get("trees") or []):
-            w.writerow(["route_tree", route_index, route["target"], "", "", "", "", "", "",
-                        route.get("engine_version", ""),
+            w.writerow(["route_tree", route_index, route["target"], "", "", "", "", "", "", "",
+                        "", "", "", "", "", "", "", "", "", "", route.get("engine_version", ""),
                         json.dumps(config, sort_keys=True, separators=(",", ":"), ensure_ascii=False),
                         json.dumps(tree, sort_keys=True, separators=(",", ":"), ensure_ascii=False)])
     return buf.getvalue()
@@ -116,3 +140,12 @@ def build_route_csv(compounds: list[dict], route: dict) -> str:
 def overall_label(compounds: list[dict]) -> str:
     results = [ScreenResult(c["screen"]["status"]) for c in compounds]
     return compliance_label(results, reviewed_all=bool(compounds) and all(c.get("reviewed") for c in compounds))
+
+
+def dataset_versions(compounds: list[dict]) -> list[dict[str, str]]:
+    versions = {
+        (match["dataset_label"], match["dataset_sha256"])
+        for compound in compounds
+        for match in compound["screen"]["matches"]
+    }
+    return [{"label": label, "sha256": digest} for label, digest in sorted(versions)]

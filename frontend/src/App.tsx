@@ -253,10 +253,11 @@ function Retro({ smiles, setSmiles, status, projectId, setProjectId, openJobId, 
   const screenRoute = () => { setErr(null); setRouteScreen(null);
     api(`/api/retro/jobs/${job.id}/screen`).then((result) => { setRouteScreen(result); setRouteFilter("all"); })
       .catch((e) => setErr(e.message)); };
-  const exportRoute = (format: "html" | "csv") => {
-    api<string>(`/api/retro/jobs/${job.id}/report?format=${format}`).then((content) => {
-      const type = format === "csv" ? "text/csv" : "text/html";
-      downloadBlob(new Blob([content], { type }), `retrosynthesis-report.${format}`);
+  const exportRoute = (format: "html" | "csv" | "json") => {
+    api<unknown>(`/api/retro/jobs/${job.id}/report?format=${format}`).then((content) => {
+      const type = format === "csv" ? "text/csv" : format === "json" ? "application/json" : "text/html";
+      const body = format === "json" ? JSON.stringify(content, null, 2) : String(content);
+      downloadBlob(new Blob([body], { type }), `retrosynthesis-report.${format}`);
     }).catch((e) => setErr(e.message));
   };
   const rows = job?.result?.rows ?? [];
@@ -308,10 +309,11 @@ function Retro({ smiles, setSmiles, status, projectId, setProjectId, openJobId, 
     {job?.status === "done" && <><p><button onClick={screenRoute}>Screen compounds in results</button>{" "}
       <button onClick={() => exportRoute("html")}>Export results HTML</button>{" "}
       <button onClick={() => exportRoute("csv")}>Export results CSV</button>{" "}
+      <button onClick={() => exportRoute("json")}>Export results JSON</button>{" "}
       <button onClick={() => printReport(`/api/retro/jobs/${job.id}/report?format=html`, setErr)}>Print / Save results PDF</button></p>
       <p><small>Use the browser print dialog and choose “Save as PDF”.</small></p></>}
     {routeScreen && <section><h3>Precursor and route-compound screening</h3>
-      <div className="warn">Overall: {routeScreen.overall}. This is not legal clearance; only compounds present in the engine trees were screened.</div>
+      <div className="warn">Overall: {routeScreen.overall} This is not legal clearance; only compounds present in the engine trees were screened.</div>
       <label>Filter by status<select value={routeFilter} onChange={(e) => setRouteFilter(e.target.value)}>
         <option value="all">All statuses</option>
         <option value="listed">Listed</option>
@@ -342,23 +344,28 @@ function Screen({ smiles, setSmiles }: any) {
   const [name, setName] = useState(""); const [cas, setCas] = useState("");
   const [res, setRes] = useState<any>(null); const [err, setErr] = useState<string | null>(null);
   const go = () => { setErr(null); api("/api/screen", { json: { smiles, name: name || null, cas: cas || null } }).then(setRes).catch((e) => setErr(e.message)); };
-  const report = (fmt: string) => api(`/api/report?format=${fmt}`, { json: [{ smiles, name: name || null, cas: cas || null }] })
-    .then((t) => downloadBlob(new Blob([t], { type: fmt === "csv" ? "text/csv" : "text/html" }),
+  const report = (fmt: "html" | "csv" | "json") => api<unknown>(`/api/report?format=${fmt}`, {
+    json: [{ smiles, name: name || null, cas: cas || null }],
+  }).then((content) => downloadBlob(new Blob([
+      fmt === "json" ? JSON.stringify(content, null, 2) : String(content),
+    ], { type: fmt === "csv" ? "text/csv" : fmt === "json" ? "application/json" : "text/html" }),
       `screening-report.${fmt}`)).catch((e) => setErr(e.message));
   return (<section><h2>Hazard and regulatory screening</h2>
     <label>SMILES<input value={smiles} onChange={(e) => setSmiles(e.target.value)} /></label>
     <label>Name (optional, name-only matches are never "listed")<input value={name} onChange={(e) => setName(e.target.value)} /></label>
     <label>CAS (optional)<input value={cas} onChange={(e) => setCas(e.target.value)} /></label>
     <p><button onClick={go}>Screen</button> <button onClick={() => report("html")}>Export HTML</button> <button onClick={() => report("csv")}>Export CSV</button>{" "}
+      <button onClick={() => report("json")}>Export JSON</button>{" "}
       <button onClick={() => printReport("/api/report?format=html", setErr,
         { json: [{ smiles, name: name || null, cas: cas || null }] })}>Print / Save PDF</button></p>
     <Err e={err} />
     {res && <><div className="banner"><span className="tag">{LABEL[res.screen.status]}</span> {res.screen.label}</div>
       <div className="warn">Overall: {res.overall}</div>
       {res.screen.reasons.map((r: string) => <p key={r}>{r}</p>)}
-      {res.screen.matches.length > 0 && <table><thead><tr><th>Match</th><th>Category</th><th>Classification</th><th>Source</th><th>Jurisdiction</th><th>Published / retrieved</th><th>Evidence</th></tr></thead><tbody>
+      {res.screen.matches.length > 0 && <table><thead><tr><th>Match</th><th>Category</th><th>Classification</th><th>Source</th><th>Jurisdiction</th><th>Published / retrieved</th><th>Evidence</th><th>Dataset version</th></tr></thead><tbody>
         {res.screen.matches.map((m: any) => <tr key={m.record_id + m.kind}><td>{m.kind}{m.is_sample && " (SAMPLE DATA)"}</td><td>{m.category}</td><td>{m.classification}</td>
-          <td><a href={m.source_url} target="_blank" rel="noopener noreferrer">{m.source}</a></td><td>{m.jurisdiction}</td><td>{m.publication_date ?? "?"} / {m.retrieval_date}</td><td>{m.evidence_quality}</td></tr>)}</tbody></table>}
+          <td><a href={m.source_url} target="_blank" rel="noopener noreferrer">{m.source}</a></td><td>{m.jurisdiction}</td><td>{m.publication_date ?? "?"} / {m.retrieval_date}</td><td>{m.evidence_quality}</td>
+          <td title={m.dataset_sha256}>{m.dataset_label} ({m.dataset_sha256.slice(0, 12)}...)</td></tr>)}</tbody></table>}
       <p><button onClick={() => { const note = prompt("Reviewer note") ?? ""; api(`/api/screen/${res.screening_id}/review`, { method: "POST", body: new URLSearchParams({ note }) }).then(() => alert("Review recorded in audit log")); }}>Mark reviewed</button>{" "}
         <small>Review does not turn a flagged or unresolved result into clearance.</small></p></>}
   </section>);
@@ -387,17 +394,22 @@ function Evidence({ status }: any) {
 function DataTab({ onChange }: { onChange: () => void }) {
   const [snaps, setSnaps] = useState<any[]>([]); const [label, setLabel] = useState(""); const [sample, setSample] = useState(false);
   const [msg, setMsg] = useState<string | null>(null); const [err, setErr] = useState<string | null>(null);
+  const [warnings, setWarnings] = useState<string[]>([]);
   const load = () => api("/api/reference/snapshots").then(setSnaps);
   useEffect(() => { load(); }, []);
-  const upload = (f?: File) => { if (!f) return; setErr(null); setMsg(null);
+  const upload = (f?: File) => { if (!f) return; setErr(null); setMsg(null); setWarnings([]);
     const fd = new FormData(); fd.append("file", f); fd.append("label", label || f.name); fd.append("is_sample", String(sample));
-    api("/api/reference/import", { method: "POST", body: fd }).then((r) => { setMsg(`Imported ${r.accepted} records`); load(); onChange(); }).catch((e) => setErr(e.message)); };
+    api("/api/reference/import", { method: "POST", body: fd }).then((r) => {
+      setMsg(`Imported ${r.accepted} records`); setWarnings(r.warnings ?? []); load(); onChange();
+    }).catch((e) => setErr(e.message)); };
   const toggle = (s: any) => api(`/api/reference/snapshots/${s.id}/active?active=${!s.active}`, { method: "POST" }).then(() => { load(); onChange(); });
   return (<section><h2>Reference data</h2>
     <div className="banner">No regulatory data ships with this app. Import only official, citable sources with full provenance (see data/templates/). Imports are all-or-nothing.</div>
     <label>Label<input value={label} onChange={(e) => setLabel(e.target.value)} /></label>
     <label><input type="checkbox" style={{ width: "auto" }} checked={sample} onChange={(e) => setSample(e.target.checked)} /> This is sample/test data (not regulatory)</label>
-    <p><input type="file" accept=".csv,.json" onChange={(e) => upload(e.target.files?.[0])} /></p>{msg && <div className="banner">{msg}</div>}<Err e={err} />
+    <p><input type="file" accept=".csv,.json" onChange={(e) => upload(e.target.files?.[0])} /></p>
+    {msg && <div className="banner">{msg}{warnings.map((warning) =>
+      <p key={warning}><strong>Import warning:</strong> {warning}</p>)}</div>}<Err e={err} />
     <table><thead><tr><th>#</th><th>Label</th><th>File</th><th>SHA-256</th><th>Records</th><th>Sample</th><th>Active</th></tr></thead><tbody>
       {snaps.length === 0 && <tr><td colSpan={7}>No reference data. Screening will report UNKNOWN.</td></tr>}
       {snaps.map((s) => <tr key={s.id}><td>{s.id}</td><td>{s.label}</td><td>{s.source_file}</td><td><small>{s.sha256.slice(0, 16)}...</small></td><td>{s.record_count}</td><td>{s.is_sample ? "SAMPLE" : "no"}</td>
