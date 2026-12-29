@@ -134,8 +134,12 @@ def test_defaults_are_private(client):
 
 def test_foreign_host_and_origin_rejected(client):
     assert client.get("/api/status", headers={"host": "evil.example"}).status_code == 403
+    assert client.get("/api/status", headers={"host": "[evil.example]"}).status_code == 403
+    assert client.get("/api/status", headers={"host": "[::1]"}).status_code == 200
     r = client.post("/api/molecule/validate", json={"smiles": "CCO"}, headers={"origin": "https://evil.example"})
     assert r.status_code == 403
+    malformed = client.post("/api/molecule/validate", json={"smiles": "CCO"}, headers={"origin": "https://[evil"})
+    assert malformed.status_code == 403
 
 
 def test_validate_endpoint_and_save(client):

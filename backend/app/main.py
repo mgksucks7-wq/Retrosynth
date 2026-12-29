@@ -22,7 +22,7 @@ from .config import Settings, get_settings
 from .db import AuditLog, Compound, Database, EvidenceItem, Job, Project, ScreeningResult, Setting
 from .evidence import EvidenceClient, EvidenceError, ExternalSearchBlocked, is_stale
 
-LOCAL_HOSTS = {"127.0.0.1", "localhost", "[::1]", "::1", "testserver"}
+LOCAL_HOSTS = {"127.0.0.1", "localhost", "::1", "testserver"}
 MAX_UPLOAD_BYTES = 20 * 1024 * 1024
 
 
@@ -112,14 +112,21 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
 
     @app.middleware("http")
     async def local_only_guard(request: Request, call_next):
-        host = (request.headers.get("host") or "").rsplit(":", 1)[0] if not (request.headers.get("host") or "").startswith("[") \
-            else "[::1]"
+        try:
+            host = urlparse(f"//{request.headers.get('host', '')}").hostname
+        except ValueError:
+            host = None
         if host not in LOCAL_HOSTS:
             return JSONResponse({"detail": "Forbidden host"}, status_code=403)
         if request.method not in ("GET", "HEAD", "OPTIONS"):
             origin = request.headers.get("origin")
-            if origin and (urlparse(origin).hostname or "") not in {"127.0.0.1", "localhost", "::1"}:
-                return JSONResponse({"detail": "Forbidden origin"}, status_code=403)
+            if origin:
+                try:
+                    origin_host = urlparse(origin).hostname
+                except ValueError:
+                    origin_host = None
+                if origin_host not in {"127.0.0.1", "localhost", "::1"}:
+                    return JSONResponse({"detail": "Forbidden origin"}, status_code=403)
         if request.url.path.startswith("/api/") and request.url.path != "/api/session":
             authorization = request.headers.get("authorization", "")
             supplied = authorization[7:].encode("utf-8") if authorization.startswith("Bearer ") else b""
