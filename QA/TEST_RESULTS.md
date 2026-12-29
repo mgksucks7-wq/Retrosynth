@@ -24,6 +24,10 @@ files are rejected with HTTP 413 after reading only up to the 20 MiB cap plus on
 An earlier focused safety/route/migration batch passed **38 tests**.
 The synthetic source fixture was also imported through the default unchecked sample flag; reserved `.invalid` URLs
 and explicit sample markers automatically labeled the snapshot SAMPLE and remained marked in screening results.
+An isolated smoke check against filtered rows from that same synthetic CSV used only aspirin and ethanol: aspirin
+matched one SAMPLE row as LISTED, ethanol matched two SAMPLE rows as CONFLICTING, and their combined label was
+FLAGGED. The temporary snapshot was explicitly marked SAMPLE. No real restricted/monitored chemical or official
+regulatory dataset was tested, so this is only evidence that the screening plumbing behaves with synthetic fixtures.
 Project JSON import tests verify valid molecule restoration, explicit omission of search-history metadata, duplicate
 name rejection, and atomic rejection when any included SMILES is invalid.
 An isolated Chromium session also exercised the molecule-workspace project import UI with benign ethanol: the

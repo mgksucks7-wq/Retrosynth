@@ -68,6 +68,10 @@ uses the configured catalog. Local SMI upload was manually tested in the browser
 and type-checked but not separately browser-tested. Screening route API tests use the repository SAMPLE dataset
 for listed and conflicting cases, plus all-unknown and all-no-exact-match cases; all use the shared
 `screening.compliance_label` path and no-match remains Not clearance.
+An additional isolated SAMPLE-only check screened the permitted aspirin and ethanol structures against filtered
+rows from that fixture: aspirin was LISTED, ethanol was CONFLICTING, and the combined result was FLAGGED. These are
+synthetic test classifications, not evidence about real restricted substances; no official dataset was present or
+queried.
 The API regression also confirms a non-sample LISTED target stays visibly flagged while retrosynthesis can start
 independently of that screening result.
 The real output parser is covered by a trimmed, captured ibuprofen route fixture. Tests check its real `mol` and
