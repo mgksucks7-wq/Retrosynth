@@ -22,7 +22,7 @@ model download); PDF export is **not implemented**; the web UI is a first versio
 
 ## Quick start (Pop!_OS / Ubuntu 24.04, x86_64)
 ```bash
-scripts/install.sh            # micromamba env (Python 3.11), dependencies, frontend build
+scripts/install.sh            # micromamba env (Python 3.12), dependencies, frontend build
 scripts/download_models.sh    # official AiZynthFinder public data (several GB), asks first
 scripts/doctor.sh             # reports exactly what is missing
 scripts/launch.sh             # http://127.0.0.1:8765 (loopback only)

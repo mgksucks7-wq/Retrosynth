@@ -30,11 +30,11 @@ if ! command -v micromamba >/dev/null; then
   exit 1
 fi
 
-say "Creating/updating environment '$ENV_NAME' (python 3.11)"
+say "Creating/updating environment '$ENV_NAME' (python 3.12)"
 if micromamba env list | grep -qE "^\s*$ENV_NAME\s"; then
-  micromamba install -y -n "$ENV_NAME" -c conda-forge "python=3.11" pip
+  micromamba install -y -n "$ENV_NAME" -c conda-forge "python=3.12" pip
 else
-  micromamba create -y -n "$ENV_NAME" -c conda-forge "python=3.11" pip
+  micromamba create -y -n "$ENV_NAME" -c conda-forge "python=3.12" pip
 fi
 LOCK="$ROOT/requirements.lock"; REQ="$ROOT/requirements.txt"; [ -f "$LOCK" ] && REQ="$LOCK"
 micromamba run -n "$ENV_NAME" python -m pip install -r "$REQ"

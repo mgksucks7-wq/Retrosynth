@@ -89,7 +89,7 @@ below. See `docs/STATUS.md` and `reports/TEST_REPORT.md`.
 | UI smoke test timed out waiting for the UNKNOWN badge | Test bug: Playwright `has-text('Screen')` matched the "Screening" nav button. Fixed with `text-is('Screen')`. The app was fine. |
 | Browser console shows a 503 on the retrosynthesis page when nothing is installed | Intended behavior (refuses instead of faking routes), not a bug. |
 | WebFetch of AiZynthFinder docs: first attempt rate-limited; the config page did **not** describe `download_public_data` or the `config.yml` it writes | The config layout written by `download_public_data` is UNVERIFIED. `retro._referenced_paths` only checks keys `model`, `template`, `templates`, `path` under `expansion`/`filter`/`stock`; real configs may use other shapes (for example `policy_model`, or a stock given as a bare string). Verify against a real downloaded config. |
-| System Python here is 3.13 | AiZynthFinder 4.4.1 supports only Python 3.10-3.12, so it could not be installed or tested in this sandbox. The app env is pinned to 3.11 (`environment.yml`). |
+| System Python here is 3.13 | AiZynthFinder 4.4.1 supports only Python 3.10-3.12, so it could not be installed or tested in this sandbox. The app env is pinned to 3.12 (`environment.yml`), matching `requirements.lock`. |
 
 ## 6. Verified upstream facts (retrieved 2026-12, re-check before relying)
 - AiZynthFinder 4.4.1 (Dec 9, 2025), MIT license, Python >=3.10,<3.13, `pip install aizynthfinder[all]`.
@@ -128,6 +128,7 @@ or `frontend/dist`. Add a test for any change to screening, privacy guards or re
 | 2026-12-28 | Claude Sonnet 5.5 | Initial backend, screening, evidence adapter, reports, AiZynthFinder adapter, React UI, scripts, docs | all | pytest 50 passed, 1 skipped; UI smoke test passed |
 | 2026-12-28 | Claude Sonnet 5.5 | Added this handoff file and its maintenance rules | AI_HANDOFF.md, README.md | none (docs only) |
 | 2026-12-28 | Copilot (GPT-5.2) | Fixed the dependency resolver conflict by constraining RDKit to the range required by AiZynthFinder 4.4.1; generated the exact lock | requirements.txt, requirements.lock | dependency install passed; pytest 50 passed, 1 skipped; API smoke passed |
+| 2026-12-28 | Claude Sonnet 5.5 | Aligned the app environment to Python 3.12 (was 3.11) so it matches requirements.lock, which was built on 3.12.3. Reviewed the Copilot commits: RDKit pin for AiZynthFinder 4.4.1 was my error (I wrote rdkit>=2024.3 without checking). | scripts/install.sh, environment.yml, docs/ADR-001-architecture.md, docs/INSTALL.md, README.md, AI_HANDOFF.md | pytest 50 passed, 1 skipped (sandbox, rdkit 2026.9, not the pinned 2023.9.6); install.sh syntax check only, NOT run |
 
 ## 11. Error log (append newest at the bottom; never delete, mark `fixed`)
 | Date | Author | What you tried | Exact error / symptom | Cause / status |
