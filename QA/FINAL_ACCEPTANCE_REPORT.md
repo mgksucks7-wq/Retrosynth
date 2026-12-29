@@ -45,7 +45,7 @@ requirements remain release gaps.
 - **Dependencies:** `pip check` reports no declared conflicts, but importing repository `.venv` PyArrow 27.0.0
   fails against NumPy 1.26.4. The AiZynthFinder environment uses locked PyArrow 19.0.1; Vite production build and
   TypeScript check passed.
-- **Database:** SQLite schema version 2; Alembic v1-to-current migration and pre-migration backup tests pass. Production DB migration preserved all 5 jobs; backup retained at `/home/johnapple/MolecularAI/retrosynth.pre-migration-20261229T224556.756052Z.sqlite3`. Automated restore is not implemented.
+- **Database:** SQLite schema version 2; Alembic v1-to-current migration and pre-migration backup tests pass. Production DB migration preserved all 5 jobs; backup retained at `/home/johnapple/MolecularAI/retrosynth.pre-migration-20261229T224556.756052Z.sqlite3`. Restore-to-new-file is tested; in-place restore is not implemented.
 
 ## Application results
 
@@ -75,5 +75,5 @@ requirements remain release gaps.
 
 **NOT RELEASE READY.** The app is a tested local research prototype, not a validated synthesis planner or regulatory
 screening service. Actual engine route output and GUI rendering are verified, but route chemistry is not independently
-validated; official datasets are absent; automated restore and other reporting/recovery items remain incomplete or
+validated; official datasets are absent; in-place restore and other reporting/recovery items remain incomplete or
 unverified. See `reports/ACCEPTANCE.md` for the phase-specific release gates and evidence.
