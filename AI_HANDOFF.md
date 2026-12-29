@@ -134,5 +134,6 @@ or `frontend/dist`. Add a test for any change to screening, privacy guards or re
 |---|---|---|---|---|
 | 2026-12-28 | Claude Sonnet 5.5 | See section 5 for the errors from the initial build | - | Copy new entries here going forward |
 | 2026-12-28 | Copilot (GPT-5.2) | `pip install -r requirements-dev.txt` in a new Python 3.12 virtualenv | `ResolutionImpossible: aizynthfinder 4.4.1 requires rdkit>=2023.9.1,<2024.0.0; requirements.txt requested rdkit>=2024.3` | fixed; dependency range aligned in requirements.txt |
+| 2026-12-28 | Copilot (GPT-5.2) | `git push` to `origin/main` | `remote: Permission to mgksucks7-wq/retrosynth.git denied to johnnyboysksks; HTTP 403` | open; active GitHub account lacks write permission to this repository |
 
 Template row: `| YYYY-MM-DD | who | command or action | exact error text | cause; fixed / open / workaround |`
