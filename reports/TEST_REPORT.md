@@ -5,7 +5,7 @@
 Generated: 2026-12-29  |  Pop!_OS 24.04  |  Python 3.12.16
 AiZynthFinder 4.4.1  |  NumPy 1.26.4  |  PyArrow 19.0.1  |  Node.js 20
 
-Backend: `./.venv/bin/pytest -q` -> **98 passed, 1 skipped** (8 third-party RDKit deprecation warnings; the real-engine test is separately run with the engine
+Backend: `./.venv/bin/pytest -q` -> **101 passed, 1 skipped** (8 third-party RDKit deprecation warnings; the real-engine test is separately run with the engine
 environment and model config available).
 The test suite passes, but the repository `.venv` is not a clean engine runtime: importing its installed PyArrow
 27.0.0 fails with `ImportError: pyarrow requires NumPy 2.0 or newer, found 1.26.4`. The AiZynthFinder environment
@@ -14,7 +14,7 @@ Real integration: `AIZYNTH_CONFIG=/home/johnapple/MolecularAI/models/aizynthfind
 -> **1 passed, 8 deselected**. This ran a configured-stock search, a user-starter-only custom-stock search, and
 verified process-group cancellation.
 Frontend: `micromamba run -p /tmp/retrosynth-node20 npm run build --prefix frontend` -> passed; full `npm audit` after the Vite upgrade -> 0 vulnerabilities.
-The current full-suite run also verified that molecule and reference uploads are rejected above 20 MiB without reading the full payload; the focused upload/route/migration batch passed **38 tests**.
+The current full-suite run also verified that molecule and reference uploads are rejected above 20 MiB without reading the full payload. Focused backup/migration tests passed **5 tests**, covering manual backup integrity, preservation, permissions, no-overwrite behavior, and Alembic migration backup.
 Real route diagnosis: original config direct CLI aspirin -> `is_solved=true`, 1 step, 46 routes,
 `policy_used_counts={"uspto":63}`, profiling `expansion_calls=28`, `iterations=100`,
 `reactants_generations=1027`. Original config ibuprofen -> unsolved at 100 iterations, 147 routes,

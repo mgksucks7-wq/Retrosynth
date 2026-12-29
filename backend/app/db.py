@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import os
 import sqlite3
 from contextlib import contextmanager
 from pathlib import Path
@@ -16,6 +17,37 @@ from sqlalchemy import (Boolean, DateTime, Float, ForeignKey, Integer, String, T
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sessionmaker
 
 SCHEMA_VERSION = 2
+
+
+def create_database_backup(source_path: Path, backup_path: Path) -> Path:
+    source_path = Path(source_path).expanduser().resolve(strict=True)
+    backup_path = Path(backup_path).expanduser().resolve()
+    if source_path == backup_path:
+        raise ValueError("Backup destination must differ from the source database.")
+    if not source_path.is_file():
+        raise FileNotFoundError(f"Database file not found: {source_path}")
+
+    backup_path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    descriptor = os.open(backup_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+    os.close(descriptor)
+    source = destination = None
+    complete = False
+    try:
+        source = sqlite3.connect(source_path.as_uri() + "?mode=ro", uri=True)
+        destination = sqlite3.connect(backup_path)
+        source.backup(destination)
+        result = destination.execute("PRAGMA integrity_check").fetchone()
+        if result != ("ok",):
+            raise sqlite3.DatabaseError(f"Backup integrity check failed: {result}")
+        complete = True
+        return backup_path
+    finally:
+        if destination is not None:
+            destination.close()
+        if source is not None:
+            source.close()
+        if not complete:
+            backup_path.unlink(missing_ok=True)
 
 
 def utcnow() -> dt.datetime:
@@ -188,14 +220,7 @@ class Database:
     def _backup_before_migration(self) -> Path:
         stamp = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%S.%fZ")
         backup = self.path.with_name(f"{self.path.stem}.pre-migration-{stamp}{self.path.suffix}")
-        source = sqlite3.connect(self.path)
-        destination = sqlite3.connect(backup)
-        try:
-            source.backup(destination)
-        finally:
-            destination.close()
-            source.close()
-        backup.chmod(0o600)
+        create_database_backup(self.path, backup)
         self.last_backup_path = backup
         return backup
 

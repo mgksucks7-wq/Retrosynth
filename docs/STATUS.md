@@ -17,12 +17,13 @@
 | ASKCOS / LARC | no | - | not evaluated; licensing/model requirements need research |
 | OS keyring storage UI | yes | keyring write/error API tests; frontend build | key is sent only to local API, stored by OS keyring, never returned or audited |
 | Schema migration framework | yes | Alembic v1-to-current upgrade test verifies preserved jobs and an owner-only pre-migration SQLite backup; fresh DB stamping tested | Production DB migrated to schema v2 with all 5 jobs preserved; pre-migration backup is `/home/johnapple/MolecularAI/retrosynth.pre-migration-20261229T224556.756052Z.sqlite3` |
+| Manual database backup | yes | Temporary-database tests verify copied rows, SQLite integrity, owner-only permissions, same-file refusal, and no-overwrite behavior | Run `./.venv/bin/python scripts/backup_database.py`; restore is not implemented |
 | Per-launch API token | yes | token-required/rejection/rotation tests | random in-memory token per app start; no-store session endpoint; frontend keeps it only in memory |
 | CI | yes | workflow added; not run on GitHub | Python 3.12 tests and Node 20 build |
 | ZIP release | yes | Source-only `retrosynth-0.2.0.zip` generated from committed HEAD | Excludes model assets, databases, secrets, and generated frontend build |
 | Dependency lock | yes | installed in an isolated Python 3.12 virtualenv; `pip check` clean | pins NumPy 1.26.4, PyArrow 19.0.1, and available `rpds-py` 2026.9.1 |
 
-Latest backend verification: `./.venv/bin/pytest -q` -> 98 passed, 1 skipped. The repository `.venv`'s PyArrow
+Latest backend verification: `./.venv/bin/pytest -q` -> latest results are recorded in `reports/TEST_REPORT.md`. The repository `.venv`'s PyArrow
 27.0.0 import fails against NumPy 1.26.4; tests do not require that import. The AiZynthFinder environment uses the
 locked PyArrow 19.0.1. With `AIZYNTH_CONFIG` and the engine
 environment on `PATH`, the real integration test -> 1 passed (search, custom user-stock selection, and process-group

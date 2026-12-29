@@ -7,7 +7,7 @@ the repository's synthetic, explicitly non-regulatory sample CSV were used.
 
 | Check | Result |
 |---|---|
-| Backend regression | `./.venv/bin/pytest -q` — **98 passed, 1 skipped**, 8 third-party RDKit deprecation warnings. The default engine integration is skipped without its isolated config path. |
+| Backend regression | `./.venv/bin/pytest -q` — **101 passed, 1 skipped**, 8 third-party RDKit deprecation warnings. The default engine integration is skipped without its isolated config path. |
 | Real-engine integration | `AIZYNTH_CONFIG=/home/johnapple/MolecularAI/models/aizynthfinder/config.yml micromamba run -n retrosynth .venv/bin/pytest -q -m integration tests/test_retro_integration.py -k real_search_and_cancel` — **1 passed, 8 deselected**. |
 | Frontend | `micromamba run -p /tmp/retrosynth-node20 npm run build --prefix frontend` — TypeScript check and Vite production build passed (Vite 7.3.8). |
 | Dependencies | `pip check` reports no declared dependency conflicts, but importing repository `.venv` PyArrow 27.0.0 fails: `ImportError: pyarrow requires NumPy 2.0 or newer, found 1.26.4`. The AiZynthFinder environment uses locked PyArrow 19.0.1; its engine integration passed. |
@@ -18,8 +18,10 @@ checks tree node types, scores, metadata, stock flags and all six molecule locat
 exercise sample-backed listed/conflicting cases, all-unknown and all-no-exact-match cases through the shared
 compliance-label function; no-match remains Not clearance. A non-sample LISTED target remains flagged while the
 route-start API proceeds independently of that screening result.
-The latest focused safety, route, and migration batch passed **38 tests**; upload-limit coverage confirms oversized
-molecule/reference files are rejected with HTTP 413 after reading only up to the 20 MiB cap plus one byte.
+The latest focused backup/migration batch passed **5 tests**; manual backup coverage verifies integrity, preserved
+data, owner-only permissions, and refusal to overwrite. Upload-limit coverage confirms oversized molecule/reference
+files are rejected with HTTP 413 after reading only up to the 20 MiB cap plus one byte.
+An earlier focused safety/route/migration batch passed **38 tests**.
 The synthetic source fixture was also imported through the default unchecked sample flag; reserved `.invalid` URLs
 and explicit sample markers automatically labeled the snapshot SAMPLE and remained marked in screening results.
 
@@ -82,7 +84,7 @@ and explicit sample markers automatically labeled the snapshot SAMPLE and remain
   filename and blob URL. These were test-harness issues, not application failures.
 - Ethanol and paracetamol have not been rerun with the corrected adapter; the actual engine-generated route has not
   received independent chemistry validation. Official hazard/regulatory data, live external search,
-  on-disk browser downloads, actual PDF output, local LLM, database backup/restore, corrupted/interrupted database,
+  on-disk browser downloads, actual PDF output, local LLM, database restore/corruption recovery,
   clean-room/interrupted installation, full uninstall, OS network isolation, GPU OOM and responsive/accessibility
   testing remain unavailable or unverified.
 - Do not redistribute local model/stock assets; licensing terms were not verified.

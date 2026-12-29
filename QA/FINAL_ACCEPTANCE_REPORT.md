@@ -12,8 +12,8 @@ separate IDs.
 |---|---:|
 | PASS | 40 |
 | FAIL | 0 |
-| PARTIAL | 19 |
-| MISSING | 6 |
+| PARTIAL | 20 |
+| MISSING | 5 |
 | BLOCKED | 3 |
 | UNVERIFIED | 3 |
 | **Total** | **71** |
@@ -29,7 +29,7 @@ requirements remain release gaps.
 | Actual retrosynthesis | AiZynthFinder 4.4.1 direct CLI and app jobs used local models/config; aspirin solved in 1 step and a browser ibuprofen job rendered a real 3-step route; stock selection and cancellation exercised | Route search and display now work for observed targets. Model-generated chemistry has not been independently validated; ethanol/paracetamol remain untested after the fix |
 | Hazard/regulatory screening | Synthetic isolated records exercise exact structure/CAS/source, name-only possible match, conflicts, UNKNOWN and NO MATCH | Logic works; no authoritative dataset is present, so no real regulatory conclusion can be drawn |
 | Evidence lookup | Mocked Brave-compatible transport tests cover confirmation, local-only, errors, cache and source allowlist | No live provider request; research evidence is not linked to reports |
-| Projects/database | Project create/save, history reopen, migration and preservation on deletion; project-delete audit event tested | Core persistence works; backup/restore and corruption recovery are absent/unverified |
+| Projects/database | Project create/save, history reopen, migration and preservation on deletion; project-delete audit event and manual integrity-checked SQLite backup tested | Core persistence and backup work; restore and corruption recovery remain absent/unverified |
 | GUI | All seven existing tabs navigated; real 3-step route rendered; project save/history reopen, route screening/filter, HTML/CSV/JSON exports and cancellation exercised | Existing flows work for tested cases; saved-download file/PDF output, several dedicated work areas, and responsive/accessibility remain unverified |
 | Reports | HTML escaping, CSV parsing/columns and JSON report shapes/provenance tested; screening and route JSON blob links observed in browser | HTML/CSV/JSON generation works; saved download file and actual PDF are unverified; research evidence is omitted explicitly |
 | Installer/launcher | Prior target-host install/launch/doctor and dependency checks recorded | Existing setup works; clean/interrupted installation and full uninstall were not run |
@@ -63,7 +63,7 @@ requirements remain release gaps.
 
 1. A real engine-solved route is demonstrated, but reaction classifications are `0.0 Unrecognized` and no independent chemistry validation has been performed.
 2. No official, licensed hazard or regulatory data is bundled or authorized; synthetic sample data is not evidence.
-3. Dedicated identity-by-CAS lookup, local LLM, database backup/restore and several requested GUI sections are missing.
+3. Dedicated identity-by-CAS lookup, local LLM, database restore and several requested GUI sections are missing.
 4. Research results are not linked to reports; no real online provider call was made.
 5. PDF is browser print only; actual PDF file creation/readability and saved-download capture are unverified.
 6. Full network-disabled operation, GPU acceleration, stress/OOM behavior, corrupted-database recovery, and clean

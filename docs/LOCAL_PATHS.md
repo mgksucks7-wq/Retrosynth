@@ -24,6 +24,7 @@ The application data root defaults to `~/MolecularAI`; `RETROSYNTH_HOME` can ove
 - Job files: `/home/johnapple/MolecularAI/jobs/`
 - Default snapshot directory: `/home/johnapple/MolecularAI/snapshots/`
 - Default application log directory: `/home/johnapple/MolecularAI/logs/`
+- Default manual backup directory: `/home/johnapple/MolecularAI/backups/`
 - AiZynthFinder model, stock, and configuration directory:
   `/home/johnapple/MolecularAI/models/aizynthfinder/`
 - Default AiZynthFinder configuration:
