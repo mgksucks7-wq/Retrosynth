@@ -10,7 +10,7 @@ from sqlalchemy import (Boolean, DateTime, Float, ForeignKey, Integer, String, T
                         create_engine, event, select)
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sessionmaker
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 
 def utcnow() -> dt.datetime:
@@ -101,6 +101,7 @@ class EvidenceItem(Base):
 class Job(Base):
     __tablename__ = "jobs"
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    project_id: Mapped[int | None] = mapped_column(ForeignKey("projects.id"), nullable=True)
     kind: Mapped[str] = mapped_column(String(40))
     status: Mapped[str] = mapped_column(String(20))  # queued/running/done/failed/cancelled
     target_smiles: Mapped[str] = mapped_column(Text)
@@ -147,9 +148,22 @@ class Database:
 
         Base.metadata.create_all(self.engine)
         self._Session = sessionmaker(self.engine, expire_on_commit=False)
-        with self.session() as s:
-            if s.scalar(select(SchemaMeta)) is None:
-                s.add(SchemaMeta(version=SCHEMA_VERSION))
+        with self.engine.begin() as conn:
+            row = conn.exec_driver_sql("SELECT version FROM schema_meta ORDER BY id LIMIT 1").first()
+            columns = {info[1] for info in conn.exec_driver_sql("PRAGMA table_info(jobs)")}
+            version = row[0] if row else (1 if "project_id" not in columns else SCHEMA_VERSION)
+            if version > SCHEMA_VERSION:
+                raise RuntimeError(
+                    f"Database schema version {version} is newer than supported version {SCHEMA_VERSION}."
+                )
+            if row is None:
+                conn.exec_driver_sql("INSERT INTO schema_meta (version) VALUES (?)", (version,))
+            if version < 2:
+                if "project_id" not in columns:
+                    conn.exec_driver_sql(
+                        "ALTER TABLE jobs ADD COLUMN project_id INTEGER REFERENCES projects(id)"
+                    )
+                conn.exec_driver_sql("UPDATE schema_meta SET version = ?", (SCHEMA_VERSION,))
 
     @contextmanager
     def session(self) -> Iterator[Session]:

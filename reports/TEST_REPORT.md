@@ -5,20 +5,35 @@
 Generated: 2026-12-29  |  Pop!_OS 24.04  |  Python 3.12.16
 AiZynthFinder 4.4.1  |  NumPy 1.26.4  |  PyArrow 19.0.1  |  Node.js 20
 
-Backend: `./.venv/bin/python -m pytest -q` -> **63 passed, 1 skipped** (the real-engine test is separately run
-with the engine environment and model config available).
-Real integration: `AIZYNTH_CONFIG=/home/johnapple/MolecularAI/models/aizynthfinder/config.yml PATH=/home/johnapple/micromamba/envs/retrosynth/bin:$PATH ./.venv/bin/python -m pytest -q tests/test_retro_integration.py -m integration`
--> **1 passed, 6 deselected**. This ran a stock-aware AiZynthFinder search and verified process-group cancellation.
+Backend: `./.venv/bin/pytest -q` -> **76 passed, 1 skipped** (the real-engine test is separately run with the engine
+environment and model config available).
+Real integration: `AIZYNTH_CONFIG=/home/johnapple/MolecularAI/models/aizynthfinder/config.yml micromamba run -n retrosynth .venv/bin/pytest -q -m integration tests/test_retro_integration.py -k real_search_and_cancel`
+-> **1 passed, 8 deselected**. This ran a configured-stock search, a user-starter-only custom-stock search, and
+verified process-group cancellation.
 Frontend: `micromamba run -p /tmp/retrosynth-node20 npm run build --prefix frontend` -> passed; full `npm audit` after the Vite upgrade -> 0 vulnerabilities.
+Offline name conversion: OPSIN 2.10.0 jar checksum verified and installed under `~/MolecularAI/tools/opsin`;
+the API and browser UI converted `ethanol` and `aspirin` locally to RDKit-valid SMILES. Retrosynthesis now also
+resolves supported plaintext target names locally when submitted directly. Unsupported names return HTTP 422; no
+external lookup is made. The installer and doctor script syntax checks passed.
+Projects: API tests cover project creation, duplicate/blank-name rejection, saving and listing molecules, and
+deleting a project while preserving its saved records and route-job history; a migration test confirms the v1
+database upgrade preserves existing jobs. The browser UI was manually exercised for project creation and saving a
+molecule, and for importing a local SMI file into the optional available-chemical inventory. Search-history
+reopening was exercised against a real local search: acetic acid was identified in the configured zinc stock while
+the engine returned no precursor route, and the UI explained this accurately. A direct `ethanol` search resolved to
+CCO but remained unsolved: the engine reported no stock match, one target node, zero transforms, and no policy
+counts, so it generated no candidate disconnection. Browser download capture and JSON import are not automated.
 Dependency lock: regenerated from the installed Python 3.12 environment and installed in an isolated Python 3.12
 virtualenv; `pip check` reports no broken requirements. PyArrow pins to 19.0.1 alongside NumPy 1.26.4.
-Real aspirin search through the browser UI: job completed; the live engine returned one target-only tree
-(`is_solved=false`, 0 steps, 1 node); `stock_info` reports the target in `zinc`. No aspirin synthesis route is
-demonstrated. The UI showed the engine result, extracted the target, displayed `UNKNOWN` / `Not clearance` without
-reference data, and status filtering to `Listed` showed 0 of 1 compounds. After importing only the explicitly
-non-regulatory sample fixture, it displayed `LISTED (SAMPLE TEST DATA)`, overall `FLAGGED`, and filtering to `Listed`
-showed 1 of 1. This validates the route-compound screening UI mechanics, not a precursor route. The real output
-parser is also covered by a trimmed fixture.
+The browser UI was manually exercised with a target SMILES and both a pasted optional available-chemical list and
+the list left blank. The live ethanol searches completed but returned no complete route; with blank inventory,
+ethanol was not in the configured catalog. The API integration test verified the engine's `stock_info` identifies a
+submitted stock as `user_starters`; omitting the list follows the configured-catalog path. The compound screen
+displayed UNKNOWN / Not clearance without reference data; text filtering to an absent term showed 0 of 1 compounds.
+Local SMI upload was manually tested in the browser; CSV/SDF/MOL upload is implemented and type-checked but not
+separately browser-tested. The earlier aspirin search also remained an unsolved target-only tree. No useful
+synthesis route has been demonstrated.
+The real output parser is also covered by a trimmed fixture.
 Model/stock assets are installed locally. The AiZynthFinder code is MIT; separate model/stock asset terms could not
 be verified, so assets are not redistributed. Browser print-to-PDF controls and print CSS are implemented; actual
 browser PDF output is not automated. The API intentionally does not return a PDF.
@@ -91,10 +106,10 @@ Dashboard loads; molecule validation returns formula/InChIKey/SVG; screening wit
 routes fabricated); evidence tab shows the local-only warning. Not automated in the repo.
 
 ## Not tested or incomplete
-* `launch.sh` and `uninstall.sh` end-to-end on Pop!_OS/Ubuntu 24.04. Model download and `doctor.sh` were run.
+* Full environment removal via `uninstall.sh` (the cancellation path was tested); actual browser-produced PDF output.
 * Useful aspirin/paracetamol retrosynthetic disconnections; observed searches return unsolved target-only trees.
-* End-to-end UI flows for route progress/cancel/failure and actual browser-produced PDF output.
+* End-to-end UI flows for route cancellation/failure and actual browser-produced PDF output.
 * Real Brave Search API calls (mocked HTTP only); OS keyring UI in a real desktop session.
-* Browser-generated PDF output, Alembic migrations, project history/export/delete, CI execution
+* Browser-generated PDF output, project JSON import, CI execution
   on GitHub, and release ZIP.
 * ASKCOS/LARC licensing/model evaluation.

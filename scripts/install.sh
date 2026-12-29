@@ -42,6 +42,13 @@ micromamba run -n "$ENV_NAME" python -m pip install -r "$REQ"
 say "Creating data directories in $HOME_DIR (existing data is never overwritten)"
 mkdir -p "$HOME_DIR"/{models,snapshots,logs,jobs}
 
+say "Offline chemical-name conversion (optional)"
+if command -v java >/dev/null; then
+  "$ROOT/scripts/install_opsin.sh"
+else
+  echo "Java not found: plain chemical-name conversion is unavailable. SMILES input still works."
+fi
+
 say "Frontend (optional; needs Node 20+)"
 if command -v npm >/dev/null && [ -d "$ROOT/frontend" ]; then
   (cd "$ROOT/frontend" && npm ci 2>/dev/null || npm install) && (cd "$ROOT/frontend" && npm run build)

@@ -17,13 +17,15 @@ and screen compounds against **your own source-attributed hazard/regulatory refe
 
 ## Status (honest)
 See [docs/STATUS.md](docs/STATUS.md). Short version: backend, screening, evidence adapter, reports and
-tests work and pass here; the installer is verified on Pop!_OS, but real retrosynthesis runs still need
-the separately downloaded model data; PDF export is **not implemented**; the web UI is a first version.
+tests work and pass here; saved molecules can be organized into projects; retrosynthesis requires the separately
+downloaded model data, and useful complete routes have not yet been demonstrated for the sample targets. Route
+reports can be printed or saved as PDF through the browser; the API does not generate PDF files. The web UI is an
+early version.
 
 ## Quick start (Pop!_OS / Ubuntu 24.04, x86_64)
 ```bash
 scripts/install.sh            # micromamba env (Python 3.12), dependencies, frontend build
-scripts/download_models.sh    # official AiZynthFinder public data (several GB), asks first
+scripts/download_models.sh    # official AiZynthFinder model/stock assets; asks first
 scripts/doctor.sh             # reports exactly what is missing
 scripts/launch.sh             # http://127.0.0.1:8765 (loopback only)
 ```

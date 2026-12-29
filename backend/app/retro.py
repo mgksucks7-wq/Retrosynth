@@ -10,6 +10,7 @@ from __future__ import annotations
 import gzip
 import json
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -21,7 +22,7 @@ import yaml
 from sqlalchemy import select
 
 from .config import Settings
-from .db import Database, Job, utcnow
+from .db import Database, Job, Project, utcnow
 
 SCORE_NOTE = ("Route scores are computed by the engine from neural-network policy probabilities and "
               "stock availability. They are model-derived heuristics, not measured yields or "
@@ -59,7 +60,10 @@ def _referenced_paths(cfg: dict) -> list[str]:
     paths: list[str] = []
 
     def is_path_reference(value: str, key: str, section: str) -> bool:
-        return key in PATH_KEYS or section == "stock" or value.lower().endswith(PATH_SUFFIXES)
+        if key == "type":
+            return False
+        return key in PATH_KEYS or (section == "stock" and key == "path") \
+            or value.lower().endswith(PATH_SUFFIXES)
 
     def walk(node, key="", section=""):
         if isinstance(node, dict):
@@ -128,7 +132,8 @@ def clamp_limits(requested: dict) -> dict:
     return out
 
 
-def build_job_config(settings: Settings, limits: dict, job_dir: Path) -> Path:
+def build_job_config(settings: Settings, limits: dict, job_dir: Path,
+                     starter_inchikeys: list[str] | None = None) -> Path:
     """Copy the user's config and override only the search limits. Original is untouched."""
     cfg = yaml.safe_load(settings.aizynth_config.read_text()) or {}
     base = settings.aizynth_config.parent
@@ -146,6 +151,15 @@ def build_job_config(settings: Settings, limits: dict, job_dir: Path) -> Path:
     for section in ("expansion", "filter", "stock"):
         if section in cfg:
             cfg[section] = absolutize(cfg[section], section=section)
+    if starter_inchikeys is not None:
+        stock_path = job_dir / "starter_inchikeys.txt"
+        stock_path.write_text("\n".join(starter_inchikeys) + "\n")
+        stock_path.chmod(0o600)
+        previous_stock = cfg.get("stock", {})
+        stock = {"user_starters": {"type": "inchiset", "path": str(stock_path)}}
+        if isinstance(previous_stock, dict) and "stop_criteria" in previous_stock:
+            stock["stop_criteria"] = previous_stock["stop_criteria"]
+        cfg["stock"] = stock
     cfg.setdefault("search", {}).update(limits)
     out = job_dir / "config.yml"
     out.write_text(yaml.safe_dump(cfg))
@@ -205,31 +219,54 @@ class JobRunner:
         self._procs: dict[int, subprocess.Popen] = {}
         self._lock = threading.Lock()
 
-    def start(self, smiles: str, limits: dict | None = None) -> int:
+    def start(self, smiles: str, limits: dict | None = None,
+              starter_inchikeys: list[str] | None = None, project_id: int | None = None) -> int:
+        if starter_inchikeys is not None:
+            if not starter_inchikeys or len(starter_inchikeys) > 250:
+                raise ValueError("Provide between 1 and 250 starting materials.")
+            if any(not isinstance(key, str) or not re.fullmatch(r"[A-Z]{14}-[A-Z]{10}-[A-Z]", key)
+                   for key in starter_inchikeys):
+                raise ValueError("Starting materials must be valid InChIKeys.")
+            starter_inchikeys = list(dict.fromkeys(starter_inchikeys))
         diag = diagnostics(self.settings)
         if not diag.ready:
             raise RuntimeError("Retrosynthesis backend not ready: " + " ".join(diag.messages))
-        stocks = _configured_stocks(self.settings.aizynth_config)
+        stocks = ["user_starters"] if starter_inchikeys is not None \
+            else _configured_stocks(self.settings.aizynth_config)
         if not stocks:
             raise RuntimeError("AiZynthFinder config has no selectable stock entries.")
         limits = clamp_limits(limits or {})
         with self.db.session() as s:
+            if project_id is not None and s.get(Project, project_id) is None:
+                raise ValueError("Project not found.")
             job = Job(kind="retrosynthesis", status="queued", target_smiles=smiles,
+                      project_id=project_id,
                       config_json=json.dumps({"limits": limits, "engine_version": diag.engine_version}))
             s.add(job)
             s.flush()
             job_id = job.id
         job_dir = self.settings.jobs_dir / str(job_id)
-        job_dir.mkdir(parents=True, exist_ok=True)
-        (job_dir / "target.smi").write_text(smiles.strip() + "\n")
-        cfg = build_job_config(self.settings, limits, job_dir)
-        out = job_dir / "output.json.gz"
         log = job_dir / "job.log"
-        cmd = [diag.engine_path, "--config", str(cfg), "--smiles", str(job_dir / "target.smi"),
-               "--stocks", *stocks, "--output", str(out), "--nproc", "1"]  # argument array, no shell
-        logf = open(log, "wb")
-        proc = subprocess.Popen(cmd, stdout=logf, stderr=subprocess.STDOUT, cwd=job_dir,
-                                start_new_session=True)
+        out = job_dir / "output.json.gz"
+        logf = None
+        try:
+            job_dir.mkdir(parents=True, exist_ok=True)
+            (job_dir / "target.smi").write_text(smiles.strip() + "\n")
+            cfg = build_job_config(self.settings, limits, job_dir, starter_inchikeys)
+            cmd = [diag.engine_path, "--config", str(cfg), "--smiles", str(job_dir / "target.smi"),
+                   "--stocks", *stocks, "--output", str(out), "--nproc", "1"]  # argument array, no shell
+            logf = open(log, "wb")
+            proc = subprocess.Popen(cmd, stdout=logf, stderr=subprocess.STDOUT, cwd=job_dir,
+                                    start_new_session=True)
+        except OSError as exc:
+            if logf is not None:
+                logf.close()
+            message = f"Could not prepare or start AiZynthFinder job: {exc}"
+            with self.db.session() as s:
+                job = s.get(Job, job_id)
+                job.status, job.error, job.finished_at = "failed", message, utcnow()
+                job.log_path = str(log) if log.is_file() else None
+            raise RuntimeError(message) from exc
         with self._lock:
             self._procs[job_id] = proc
         with self.db.session() as s:

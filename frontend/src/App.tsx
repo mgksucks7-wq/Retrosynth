@@ -7,6 +7,19 @@ const TABS: [Tab, string][] = [["dashboard", "Dashboard"], ["molecule", "Molecul
 
 function Err({ e }: { e: string | null }) { return e ? <div className="warn"><pre>{e}</pre></div> : null; }
 
+function downloadBlob(blob: Blob, filename: string) {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  window.setTimeout(() => {
+    link.remove();
+    URL.revokeObjectURL(url);
+  }, 1000);
+}
+
 function printReport(path: string, setError: (message: string) => void, opts?: RequestInit & { json?: unknown }) {
   const popup = window.open("", "_blank");
   if (!popup) {
@@ -28,8 +41,13 @@ function printReport(path: string, setError: (message: string) => void, opts?: R
 export default function App() {
   const [tab, setTab] = useState<Tab>("dashboard");
   const [status, setStatus] = useState<any>(null);
+  const [jobToOpen, setJobToOpen] = useState<number | null>(null);
+  const [projectId, setProjectId] = useState("");
   const [smiles, setSmiles] = useState("CC(=O)Oc1ccccc1C(=O)O");
   const refresh = useCallback(() => api("/api/status").then(setStatus).catch(() => setStatus(null)), []);
+  const openJob = (id: number, selectedProjectId: string) => {
+    setJobToOpen(id); setProjectId(selectedProjectId); setTab("retro");
+  };
   useEffect(() => { refresh(); }, [refresh]);
   return (<>
     <header><strong>Retrosynth</strong>
@@ -40,8 +58,11 @@ export default function App() {
       <div className="banner">{NOT_LEGAL} Route suggestions require expert validation.</div>
       {!status && <div className="warn">Cannot reach the local API. Start it with scripts/launch.sh.</div>}
       {tab === "dashboard" && <Dashboard status={status} refresh={refresh} />}
-      {tab === "molecule" && <Molecule smiles={smiles} setSmiles={setSmiles} />}
-      {tab === "retro" && <Retro smiles={smiles} setSmiles={setSmiles} status={status} />}
+      {tab === "molecule" && <Molecule smiles={smiles} setSmiles={setSmiles} projectId={projectId}
+        setProjectId={setProjectId} openJob={openJob} />}
+      {tab === "retro" && <Retro smiles={smiles} setSmiles={setSmiles} status={status} projectId={projectId}
+        setProjectId={setProjectId}
+        openJobId={jobToOpen} onJobOpened={() => setJobToOpen(null)} />}
       {tab === "screen" && <Screen smiles={smiles} setSmiles={setSmiles} />}
       {tab === "evidence" && <Evidence status={status} />}
       {tab === "data" && <DataTab onChange={refresh} />}
@@ -65,18 +86,94 @@ function Dashboard({ status, refresh }: { status: any; refresh: () => void }) {
     </tbody></table></section>);
 }
 
-function Molecule({ smiles, setSmiles }: any) {
+function Molecule({ smiles, setSmiles, projectId, setProjectId, openJob }: any) {
   const [res, setRes] = useState<any>(null); const [err, setErr] = useState<string | null>(null);
   const [saved, setSaved] = useState<string | null>(null);
+  const [name, setName] = useState("");
+  const [projects, setProjects] = useState<any[]>([]);
+  const [project, setProject] = useState<any>(null);
+  const [newProjectName, setNewProjectName] = useState("");
+  const [projectMessage, setProjectMessage] = useState("");
+  const loadProjects = () => api("/api/projects").then(setProjects).catch((e) => setErr(e.message));
+  const loadProject = (id: string) => {
+    if (!id) { setProject(null); return; }
+    api(`/api/projects/${id}`).then(setProject).catch((e) => setErr(e.message));
+  };
+  useEffect(() => { loadProjects(); }, []);
+  useEffect(() => { loadProject(projectId); }, [projectId]);
   const run = (save: boolean) => { setErr(null); setSaved(null);
-    api("/api/molecule/validate", { json: { smiles, save } }).then((r) => { setRes(r); if (r.compound_id) setSaved(`Saved as compound #${r.compound_id}`); }).catch((e) => setErr(e.message)); };
+    api("/api/molecule/validate", { json: {
+      smiles, name: name || null, save, project_id: save && projectId ? Number(projectId) : undefined,
+    } }).then((r) => {
+      setRes(r);
+      if (r.compound_id) {
+        setSaved(`Saved as compound #${r.compound_id}${project ? ` in ${project.name}` : ""}`);
+        if (projectId) loadProject(projectId);
+        loadProjects();
+      }
+    }).catch((e) => setErr(e.message)); };
   const upload = (f?: File) => { if (!f) return; const fd = new FormData(); fd.append("file", f);
     api("/api/molecule/import", { method: "POST", body: fd }).then((r) => setRes({ import: r })).catch((e) => setErr(e.message)); };
+  const createProject = () => {
+    setErr(null); setProjectMessage("");
+    api("/api/projects", { json: { name: newProjectName } }).then((created) => {
+      setNewProjectName("");
+      setProjectMessage(`Created project “${created.name}”.`);
+      setProjectId(String(created.id));
+      loadProjects();
+    }).catch((e) => setErr(e.message));
+  };
+  const exportProject = () => {
+    if (!project) return;
+    const blob = new Blob([JSON.stringify(project, null, 2)], { type: "application/json" });
+    const safeName = project.name.replace(/[^A-Za-z0-9._-]+/g, "_").replace(/^_+|_+$/g, "") || `project-${project.id}`;
+    downloadBlob(blob, `${safeName}.json`);
+  };
+  const deleteProject = () => {
+    if (!project || !window.confirm(`Delete project “${project.name}”? Saved molecule records will be preserved and left unassigned.`)) return;
+    setErr(null);
+    api(`/api/projects/${project.id}`, { method: "DELETE" }).then((result) => {
+      setProjectId(""); setProject(null);
+      setProjectMessage(`Project deleted. ${result.preserved_compounds} molecule records and ${result.preserved_jobs} search records were preserved.`);
+      loadProjects();
+    }).catch((e) => setErr(e.message));
+  };
   return (<section><h2>Molecule workspace</h2>
     <label>SMILES<textarea rows={2} value={smiles} onChange={(e) => setSmiles(e.target.value)} /></label>
+    <label>Name (optional)<input value={name} onChange={(e) => setName(e.target.value)} /></label>
     <p><button onClick={() => run(false)}>Validate</button> <button onClick={() => run(true)}>Validate and save</button>{" "}
       <label>Import SDF/MOL/CSV/SMI <input type="file" accept=".sdf,.sd,.mol,.csv,.smi,.txt" onChange={(e) => upload(e.target.files?.[0])} /></label></p>
     <Err e={err} />{saved && <div className="banner">{saved}</div>}
+    <section><h3>Projects</h3>
+      <p><small>Projects organize saved molecule records. Deleting a project preserves its records.</small></p>
+      <label>Create project<input value={newProjectName} maxLength={200} onChange={(e) => setNewProjectName(e.target.value)} /></label>
+      <button onClick={createProject} disabled={!newProjectName.trim()}>Create project</button>
+      <label>Save to project      <select value={projectId} onChange={(e) => setProjectId(e.target.value)}>
+        <option value="">No project (unassigned)</option>
+        {projects.map((item) => <option key={item.id} value={item.id}>
+          {item.name} ({item.compound_count} molecules, {item.job_count} searches)
+        </option>)}
+      </select></label>
+      {projectMessage && <div className="banner">{projectMessage}</div>}
+      {project && <><p><strong>{project.name}</strong> · {project.compounds.length} saved molecule records</p>
+        <button onClick={exportProject} disabled={project.compounds.length === 0}>Export project JSON</button>{" "}
+        <button onClick={deleteProject}>Delete project</button>
+        {project.compounds.length > 0 && <table><thead><tr><th>Name</th><th>Formula</th><th>SMILES</th><th>Saved</th></tr></thead><tbody>
+          {project.compounds.map((compound: any) => <tr key={compound.id}>
+            <td>{compound.name ?? "—"}</td><td>{compound.formula ?? "—"}</td><td><code>{compound.smiles}</code></td><td>{compound.created_at}</td>
+          </tr>)}
+        </tbody></table>}
+          {project.jobs.length > 0 && <><h4>Retrosynthesis search history</h4>
+            <table><thead><tr><th>Target</th><th>Status</th><th>Started</th><th>Error</th><th></th></tr></thead><tbody>
+              {project.jobs.map((item: any) => <tr key={item.id}>
+                <td><code>{item.target}</code></td><td>{item.status}</td><td>{item.created_at}</td>
+                <td>{item.error ?? "—"}</td>
+                <td><button onClick={() => openJob(item.id, String(project.id))}>Open search</button></td>
+              </tr>)}
+            </tbody></table>
+          </>}
+      </>}
+    </section>
     {res && !res.import && (res.valid ? <><div dangerouslySetInnerHTML={{ __html: res.svg ?? "" }} />
       <table><tbody>{[["Canonical SMILES", res.canonical_smiles], ["Formula", res.formula], ["Mol. weight", res.mol_weight], ["InChIKey", res.inchikey]]
         .map(([k, v]) => <tr key={k as string}><th>{k}</th><td>{String(v)}</td></tr>)}</tbody></table>
@@ -94,18 +191,64 @@ function Tree({ node }: { node: any }) {
     {node.children?.length > 0 && <ul className="tree">{node.children.map((c: any, i: number) => <Tree key={i} node={c} />)}</ul>}</li>);
 }
 
-function Retro({ smiles, setSmiles, status }: any) {
+function Retro({ smiles, setSmiles, status, projectId, setProjectId, openJobId, onJobOpened }: any) {
+  const [starterText, setStarterText] = useState("");
+  const [projects, setProjects] = useState<any[]>([]);
   const [limits, setLimits] = useState({ iteration_limit: 100, time_limit: 120, max_transforms: 6 });
   const [job, setJob] = useState<any>(null); const [err, setErr] = useState<string | null>(null);
   const [routeScreen, setRouteScreen] = useState<any>(null);
   const [routeFilter, setRouteFilter] = useState("all");
+  const [routeQuery, setRouteQuery] = useState("");
+  const [starterImportMessage, setStarterImportMessage] = useState("");
+  const [nameResolutionMessage, setNameResolutionMessage] = useState("");
   const [diag, setDiag] = useState<any>(null); const [log, setLog] = useState(""); const timer = useRef<number>();
+  const starterSmiles = starterText.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+  const importStarterFile = (file: File) => {
+    const form = new FormData();
+    form.append("file", file);
+    setErr(null);
+    api("/api/molecule/import", { method: "POST", body: form }).then((result) => {
+      const valid = result.records.filter((record: any) => record.valid && record.canonical_smiles);
+      const room = Math.max(0, 250 - starterSmiles.length);
+      const seen = new Set(starterSmiles);
+      const added: string[] = [];
+      for (const record of valid) {
+        if (seen.has(record.canonical_smiles) || added.length >= room) continue;
+        seen.add(record.canonical_smiles);
+        added.push(record.canonical_smiles);
+      }
+      setStarterText([...starterSmiles, ...added].join("\n"));
+      setStarterImportMessage(`Added ${added.length}; skipped ${result.records.length - added.length} invalid, duplicate, or over-limit entries.`);
+    }).catch((e) => setErr(e.message));
+  };
   const poll = (id: number) => { api(`/api/retro/jobs/${id}`).then((j) => { setJob(j);
+      if (j.target) setSmiles(j.target);
       if (j.status === "running" || j.status === "queued") timer.current = window.setTimeout(() => poll(id), 2000);
       else api(`/api/retro/jobs/${id}/log`).then(setLog).catch(() => {}); }).catch((e) => setErr(e.message)); };
   useEffect(() => () => window.clearTimeout(timer.current), []);
+  useEffect(() => { api("/api/projects").then(setProjects).catch((e) => setErr(e.message)); }, []);
+  useEffect(() => {
+    if (openJobId === null) return;
+    setErr(null); setJob(null); setLog(""); setRouteScreen(null);
+    poll(openJobId);
+    onJobOpened();
+  }, [openJobId]);
   const start = () => { setErr(null); setJob(null); setLog(""); setRouteScreen(null);
-    api("/api/retro/jobs", { json: { smiles, ...limits } }).then((r) => poll(r.job_id)).catch((e) => setErr(e.message)); };
+    const request: Record<string, unknown> = { smiles, ...limits };
+    if (starterSmiles.length > 0) request.starter_smiles = starterSmiles;
+    if (projectId) request.project_id = Number(projectId);
+    api("/api/retro/jobs", { json: request })
+      .then((r) => poll(r.job_id)).catch((e) => setErr(e.message)); };
+  const resolveTargetName = () => {
+    setErr(null);
+    setNameResolutionMessage("");
+    api("/api/molecule/resolve-name", { json: { name: smiles } })
+      .then((result) => {
+        setSmiles(result.smiles);
+        setNameResolutionMessage(`${result.name} → ${result.smiles} (${result.formula})${result.warning ? ` Warning: ${result.warning}` : ""}`);
+      })
+      .catch((e) => setErr(e.message));
+  };
   const cancel = () => job && api(`/api/retro/jobs/${job.id}/cancel`, { method: "POST" }).then(() => poll(job.id));
   const screenRoute = () => { setErr(null); setRouteScreen(null);
     api(`/api/retro/jobs/${job.id}/screen`).then((result) => { setRouteScreen(result); setRouteFilter("all"); })
@@ -113,36 +256,63 @@ function Retro({ smiles, setSmiles, status }: any) {
   const exportRoute = (format: "html" | "csv") => {
     api<string>(`/api/retro/jobs/${job.id}/report?format=${format}`).then((content) => {
       const type = format === "csv" ? "text/csv" : "text/html";
-      const url = URL.createObjectURL(new Blob([content], { type }));
-      const a = document.createElement("a"); a.href = url; a.download = `retrosynthesis-report.${format}`;
-      a.click(); URL.revokeObjectURL(url);
+      downloadBlob(new Blob([content], { type }), `retrosynthesis-report.${format}`);
     }).catch((e) => setErr(e.message));
   };
   const rows = job?.result?.rows ?? [];
   const visibleRouteCompounds = (routeScreen?.compounds ?? []).filter((c: any) =>
-    routeFilter === "all" || c.screen.status === routeFilter);
-  return (<section><h2>Retrosynthesis</h2>
+    (routeFilter === "all" || c.screen.status === routeFilter) &&
+    (!routeQuery.trim() || `${c.canonical_smiles} ${c.formula}`.toLowerCase().includes(routeQuery.trim().toLowerCase())));
+  return (<section><h2>Work backward from a chemical</h2>
     <div className="banner">Route scores are model-derived heuristics (neural policy + stock availability), not experimental confidence. Suggestions require expert validation. This tool does not optimize routes around chemical controls.</div>
     {status && !status.retrosynthesis.ready && <div className="warn">Backend not ready, so no routes can be produced: {status.retrosynthesis.messages.join(" ")}</div>}
-    <label>Target SMILES<input value={smiles} onChange={(e) => setSmiles(e.target.value)} /></label>
-    <p>{(["iteration_limit", "time_limit", "max_transforms"] as const).map((k) => <label key={k} style={{ marginRight: "1rem" }}>{k}{" "}
-      <input style={{ width: "6rem" }} type="number" value={limits[k]} onChange={(e) => setLimits({ ...limits, [k]: Number(e.target.value) })} /></label>)}</p>
-    <button onClick={start}>Run search</button> <button onClick={cancel} disabled={!job || !["running", "queued"].includes(job.status)}>Cancel</button>{" "}
+    <ol><li><label>Chemical to analyze (SMILES or name)<input value={smiles} onChange={(e) => { setSmiles(e.target.value); setNameResolutionMessage(""); }} placeholder="e.g. ethanol or CCO" /></label>
+      <button onClick={resolveTargetName}>Convert name to SMILES locally</button>
+      <small>Uses OPSIN offline for supported systematic/IUPAC names. Some common names may not resolve; nothing is sent online.</small>
+      {nameResolutionMessage && <p><small>{nameResolutionMessage}</small></p>}</li>
+      <li><label>Optional: chemicals available to you (one SMILES per line)
+        <textarea rows={5} value={starterText} onChange={(e) => setStarterText(e.target.value)}
+          placeholder={"Leave blank to use the configured stock catalog"} />
+      </label>
+      <label>Or import available chemicals
+        <input type="file" accept=".sdf,.sd,.mol,.csv,.smi,.txt"
+          onChange={(e) => { const file = e.target.files?.[0]; if (file) importStarterFile(file); e.currentTarget.value = ""; }} />
+      </label>
+      {starterImportMessage && <small>{starterImportMessage}</small>}
+      <small>{starterSmiles.length} of 250 available chemicals entered. If provided, this list is the only stock used for this search; if blank, the configured stock catalog is used.</small></li></ol>
+    <label>Save search in project (optional)<select value={projectId} onChange={(e) => setProjectId(e.target.value)}>
+      <option value="">Do not assign to a project</option>
+      {projects.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+    </select></label>
+    <p><button onClick={start} disabled={!smiles.trim() || starterSmiles.length > 250 || status?.retrosynthesis.ready === false}>Find precursor routes</button>{" "}
+      <button onClick={cancel} disabled={!job || !["running", "queued"].includes(job.status)}>Cancel search</button></p>
+    <details><summary>Search limits</summary>
+      {(["iteration_limit", "time_limit", "max_transforms"] as const).map((k) => <label key={k} style={{ marginRight: "1rem" }}>{k}{" "}
+        <input style={{ width: "6rem" }} type="number" value={limits[k]} onChange={(e) => setLimits({ ...limits, [k]: Number(e.target.value) })} /></label>)}
+    </details>{" "}
     <button onClick={() => api("/api/diagnostics/retrosynthesis").then(setDiag).catch((e) => setErr(e.message))}>Run diagnostics</button>
     <Err e={err} />{diag && <pre>{JSON.stringify(diag, null, 2)}</pre>}
     {job && <p>Job #{job.id}: <span className="tag">{job.status}</span> {job.error}</p>}
     {job?.status === "running" && <p>Searching... (progress is not reported by the engine; see log when finished)</p>}
     {job?.status === "done" && rows.length === 0 && <p>The engine finished but returned no rows.</p>}
-    {rows.map((r: any, i: number) => <div key={i}><p>Solved: {String(r.is_solved)}; routes: {r.number_of_routes}; top score: {r.top_score}; search time: {Math.round(r.search_time)}s</p>
-      {(r.trees ?? []).map((t: any, j: number) => <details key={j}><summary>Route {j + 1}</summary><ul className="tree"><Tree node={t} /></ul></details>)}</div>)}
-    {job?.status === "done" && <><p><button onClick={screenRoute}>Screen route compounds</button>{" "}
-      <button onClick={() => exportRoute("html")}>Export route HTML</button>{" "}
-      <button onClick={() => exportRoute("csv")}>Export route CSV</button>{" "}
-      <button onClick={() => printReport(`/api/retro/jobs/${job.id}/report?format=html`, setErr)}>Print / Save route PDF</button></p>
+    {rows.map((r: any, i: number) => {
+      const targetStockInfo = r.stock_info?.[r.target];
+      const targetStocks = Array.isArray(targetStockInfo) ? targetStockInfo
+        : typeof targetStockInfo === "string" ? [targetStockInfo] : [];
+      return <div key={i}><p>{r.is_solved ? "Route found" : "No complete route found"}; routes: {r.number_of_routes}; model score: {r.top_score}; search time: {Math.round(r.search_time)}s</p>
+        {!r.is_solved && targetStocks.length > 0 &&
+          <p>The target is already present in stock ({targetStocks.join(", ")}); the engine returned no precursor route.</p>}
+        {(r.trees ?? []).map((t: any, j: number) => <details key={j}><summary>{r.is_solved ? `Route ${j + 1}` : `Incomplete search tree ${j + 1}`}</summary><ul className="tree"><Tree node={t} /></ul></details>)}
+      </div>;
+    })}
+    {job?.status === "done" && <><p><button onClick={screenRoute}>Screen compounds in results</button>{" "}
+      <button onClick={() => exportRoute("html")}>Export results HTML</button>{" "}
+      <button onClick={() => exportRoute("csv")}>Export results CSV</button>{" "}
+      <button onClick={() => printReport(`/api/retro/jobs/${job.id}/report?format=html`, setErr)}>Print / Save results PDF</button></p>
       <p><small>Use the browser print dialog and choose “Save as PDF”.</small></p></>}
-    {routeScreen && <section><h3>Route compound screening</h3>
+    {routeScreen && <section><h3>Precursor and route-compound screening</h3>
       <div className="warn">Overall: {routeScreen.overall}. This is not legal clearance; only compounds present in the engine trees were screened.</div>
-      <label>Filter by screening status<select value={routeFilter} onChange={(e) => setRouteFilter(e.target.value)}>
+      <label>Filter by status<select value={routeFilter} onChange={(e) => setRouteFilter(e.target.value)}>
         <option value="all">All statuses</option>
         <option value="listed">Listed</option>
         <option value="possible_match">Possible match</option>
@@ -150,6 +320,7 @@ function Retro({ smiles, setSmiles, status }: any) {
         <option value="unknown">Unknown</option>
         <option value="no_exact_match">No exact match</option>
       </select></label>
+      <label>Find a precursor or route chemical<input value={routeQuery} onChange={(e) => setRouteQuery(e.target.value)} placeholder="Search SMILES or formula" /></label>
       <p>Showing {visibleRouteCompounds.length} of {routeScreen.compounds.length} route compounds.</p>
       <table><thead><tr><th>SMILES</th><th>Formula</th><th>Screen status</th><th>Screen label</th><th>Route locations</th></tr></thead>
         <tbody>{visibleRouteCompounds.map((c: any, i: number) => <tr key={`${c.inchikey}-${i}`}>
@@ -171,9 +342,9 @@ function Screen({ smiles, setSmiles }: any) {
   const [name, setName] = useState(""); const [cas, setCas] = useState("");
   const [res, setRes] = useState<any>(null); const [err, setErr] = useState<string | null>(null);
   const go = () => { setErr(null); api("/api/screen", { json: { smiles, name: name || null, cas: cas || null } }).then(setRes).catch((e) => setErr(e.message)); };
-  const report = (fmt: string) => api(`/api/report?format=${fmt}`, { json: [{ smiles, name: name || null, cas: cas || null }] }).then((t) => {
-    const url = URL.createObjectURL(new Blob([t], { type: fmt === "csv" ? "text/csv" : "text/html" }));
-    const a = document.createElement("a"); a.href = url; a.download = `screening-report.${fmt}`; a.click(); URL.revokeObjectURL(url); }).catch((e) => setErr(e.message));
+  const report = (fmt: string) => api(`/api/report?format=${fmt}`, { json: [{ smiles, name: name || null, cas: cas || null }] })
+    .then((t) => downloadBlob(new Blob([t], { type: fmt === "csv" ? "text/csv" : "text/html" }),
+      `screening-report.${fmt}`)).catch((e) => setErr(e.message));
   return (<section><h2>Hazard and regulatory screening</h2>
     <label>SMILES<input value={smiles} onChange={(e) => setSmiles(e.target.value)} /></label>
     <label>Name (optional, name-only matches are never "listed")<input value={name} onChange={(e) => setName(e.target.value)} /></label>

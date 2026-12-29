@@ -48,6 +48,11 @@ class Settings:
     def aizynth_config(self) -> Path:
         return Path(os.environ.get("AIZYNTH_CONFIG", self.models_dir / "aizynthfinder" / "config.yml"))
 
+    @property
+    def opsin_jar(self) -> Path:
+        default = self.home / "tools" / "opsin" / "opsin-cli-2.10.0-jar-with-dependencies.jar"
+        return Path(os.environ.get("OPSIN_JAR", default)).expanduser()
+
     def ensure_dirs(self) -> None:
         for p in (self.home, self.snapshots_dir, self.models_dir, self.logs_dir, self.jobs_dir):
             p.mkdir(parents=True, exist_ok=True)

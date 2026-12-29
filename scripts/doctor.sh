@@ -19,5 +19,11 @@ PY
 else bad "env retrosynth"; fi
 [ -d "$ROOT/frontend/dist" ] && ok "frontend built" || warn "frontend not built (API-only)"
 [ -d "$HOME_DIR" ] && ok "data dir $HOME_DIR" || bad "data dir $HOME_DIR"
+OPSIN_JAR="${OPSIN_JAR:-$HOME_DIR/tools/opsin/opsin-cli-2.10.0-jar-with-dependencies.jar}"
+if command -v java >/dev/null && [ -f "$OPSIN_JAR" ]; then
+  ok "offline chemical-name converter (OPSIN)"
+else
+  warn "offline name conversion unavailable; run scripts/install_opsin.sh with Java installed"
+fi
 command -v nvidia-smi >/dev/null && nvidia-smi --query-gpu=name,driver_version --format=csv,noheader || warn "no NVIDIA GPU detected"
 exit $rc

@@ -49,11 +49,12 @@ backend/app/
   screening.py       Match logic, statuses, compliance_label
   reference_data.py  CSV/JSON import, provenance validation, snapshots, rollback (deactivate)
   evidence.py        Brave Search adapter: guards, confirm, rate limit, cache, domain allowlist
-  retro.py           AiZynthFinder adapter: diagnostics, JobRunner (subprocess, cancel, timeout)
+  name_resolver.py  Local OPSIN name-to-SMILES conversion; no network calls
+  retro.py           AiZynthFinder adapter: diagnostics, JobRunner (subprocess, cancel, timeout, user starter stock)
   reports.py         HTML (Jinja2, autoescape) and CSV
   main.py            FastAPI app, Host/Origin checks, all /api routes
 frontend/            React + TS + Vite single-page UI (builds to frontend/dist, served by FastAPI)
-tests/               pytest (63 passed, 1 skipped in the current test environment; see reports/TEST_REPORT.md)
+tests/               pytest (76 passed, 1 skipped in the current test environment; see reports/TEST_REPORT.md)
 scripts/             install, download_models, doctor, launch, uninstall, freeze
 docs/                ADR-001, STATUS, INSTALL, TROUBLESHOOTING, LICENSES, EVIDENCE
 reports/             TEST_REPORT.md
@@ -66,17 +67,29 @@ installed locally (about 754 MB); the AiZynthFinder code is MIT, but separate mo
 verified and those assets must not be redistributed. The adapter now explicitly selects configured stocks when it
 launches `aizynthcli`. A real aspirin search completes and parses, but returned an unsolved target-only tree
 (`is_solved=false`, zero steps); no aspirin synthesis route has been demonstrated. A real integration search and
-process-group cancellation test pass. The parser has also been checked against real output. The current lock pins
+process-group cancellation test pass. The retrosynthesis screen accepts a target alone or with optional available
+chemicals pasted/imported as line-separated SMILES. When supplied, those entries are validated and converted to a
+per-job InChIKey stock used instead of the configured catalog; when omitted, the configured stock is used. The
+generated stock file has user-only permissions. Live UI searches with ethanol as target completed both with an
+explicit user stock and with the stock field blank. Neither produced a complete route; the blank-stock search
+reported ethanol unavailable in the configured catalog. The UI correctly labels incomplete trees and allows
+filtering screened result molecules by status and text. A real integration test confirms the engine sees the custom
+stock name. Both pasted inventory and a local SMI-file upload were manually exercised in the browser. The parser
+has also been checked against real output. The current lock pins
 PyArrow 19.0.1 for compatibility with NumPy 1.26.4. See `docs/STATUS.md` and `reports/TEST_REPORT.md`.
+Target name conversion is available through local OPSIN 2.10.0, installed outside the repository with a verified
+SHA-256 checksum. Retrosynthesis automatically resolves valid local names such as ethanol when submitted directly;
+unsupported names return a clear error. No name is sent over the network. The local ethanol model search produced
+no candidate disconnection: it was not in stock, and the engine returned a one-node tree with zero transforms.
 
 **Not done:**
-- Alembic migrations (only `create_all` + version row).
+- Alembic migrations; the current versioned SQLite migration only adds the optional project link to existing jobs.
 - ASKCOS / LARC integration (not evaluated). Graph library for routes (UI uses a nested list).
-- Delete-project / export-project actions and projects UI (the `projects` table exists but is unused).
+- Project JSON download/import round-trip is not automated; JSON export currently acts as a backup, not an import format.
 - GitHub Actions workflow has been added but not observed running on GitHub; full release archive/acceptance pass remains.
 
 **Still not verified end-to-end:**
-- `launch.sh` and `uninstall.sh` on real Pop!_OS.
+- Full environment removal by `uninstall.sh` (only its safe cancellation path was exercised).
 - A useful retrosynthetic disconnection for aspirin or paracetamol; both returned unsolved target-only trees in observed runs.
 
 ## 5. Things that did NOT work / errors hit (so you do not repeat them)
@@ -117,11 +130,10 @@ PyArrow 19.0.1 for compatibility with NumPy 1.26.4. See `docs/STATUS.md` and `re
 ## 8. Suggested next steps (in order)
 1. Verify model/stock license terms before any redistribution; assets are already downloaded locally and excluded from Git.
 2. Investigate why benign targets produce no useful retrosynthetic disconnections; do not report an unsolved tree as a route.
-3. Verify real tree rendering in the UI and run `launch.sh` / `uninstall.sh` end-to-end.
-4. Add projects UI/history/export/delete and Alembic migrations.
-5. Investigate why benign targets produce no useful retrosynthetic disconnections, and verify real tree rendering in the UI.
-6. Evaluate ASKCOS/LARC licensing and model requirements without integrating until approved.
-7. Keep `docs/STATUS.md` and `reports/TEST_REPORT.md` truthful after each change.
+3. Complete and automate the project JSON export/download flow; JSON import is not implemented.
+4. Adopt a migration framework before further persisted-schema changes.
+5. Evaluate ASKCOS/LARC licensing and model requirements without integrating until approved.
+6. Keep `docs/STATUS.md` and `reports/TEST_REPORT.md` truthful after each change.
 
 ## 9. Conventions
 Commit messages end with the attribution lines the session provides. Do not commit `.env`, keys, `*.sqlite3`,
@@ -138,6 +150,10 @@ or `frontend/dist`. Add a test for any change to screening, privacy guards or re
 | 2026-12-29 | Claude Sonnet 5.5 | Reviewed commit 29182c3 (Copilot): installer/lock/config-path fixes verified by the owner's machine run. Added a continuation prompt for other AIs. | docs/CONTINUE_BUILD_PROMPT.md, AI_HANDOFF.md | pytest 50 passed, 1 skipped in my sandbox (not the owner's machine); docs only |
 | 2026-12-29 | Claude Sonnet 5.5 | Added GitHub Copilot (VS Code) files: standing instructions and a `/build-retrosynth` agent prompt covering all remaining phases. File formats checked against current VS Code/GitHub docs; not yet run in Copilot. | .github/copilot-instructions.md, .github/prompts/build-retrosynth.prompt.md, AI_HANDOFF.md | docs only; pytest unchanged |
 | 2026-12-29 | Copilot (Copilot SDK in VS Code) | Added active stock selection, route screening/report API and UI status filter, PyArrow compatibility, OS keyring writes, browser print-to-PDF, per-launch API token, patched Vite tooling, and Python 3.12 CI; updated status records. | backend/app, frontend, requirements.txt, requirements.lock, tests, docs, .github/workflows/ci.yml, AI_HANDOFF.md | pytest 63 passed, 1 skipped; live engine integration 1 passed; isolated lock install/pip check passed; browser showed live unsolved aspirin tree and filtered route-compound status; frontend build/audit passed |
+| 2026-12-29 | Copilot (Copilot SDK in VS Code) | Added a target-first workflow with optional available-stock entry/import, per-job user-only AiZynthFinder stock when supplied, and text/status filters for result compounds; incomplete trees are labeled accurately. | backend/app/main.py, backend/app/retro.py, frontend/src/App.tsx, tests, docs | pytest 65 passed, 1 skipped; live search/cancellation/custom-stock integration passed; frontend build passed; browser paste/search and compound filtering exercised. File upload itself was not manually tested; the benign UI search remained unsolved. |
+| 2026-12-29 | Copilot (Copilot SDK in VS Code) | Added offline OPSIN name-to-SMILES conversion for the target input, checksum-pinned installation, and an aspirin alias; chemical text stays local. | backend/app/name_resolver.py, backend/app/main.py, backend/app/config.py, frontend/src/App.tsx, scripts, tests, docs | pytest 71 passed, 1 skipped; local API and UI resolved ethanol and aspirin to RDKit-valid structures; frontend build passed. |
+| 2026-12-29 | Copilot (Copilot SDK in VS Code) | Added saved-molecule projects with linked retrosynthesis history and backward-compatible v1-to-v2 SQLite migration, project JSON export, safe deletion, reliable browser downloads, explicit engine startup errors, and target-in-stock explanation; corrected stale guidance and doctor OPSIN override handling. | backend/app/db.py, backend/app/main.py, backend/app/retro.py, frontend/src/App.tsx, scripts/doctor.sh, tests, README.md, docs, reports | pytest 75 passed, 1 skipped; frontend build, real engine integration, and local launch passed; browser project create/save, SMI inventory import, and search-history reopen worked; a real search correctly explained that acetic acid was already in zinc stock but no precursor route was returned. |
+| 2026-12-29 | Copilot (Copilot SDK in VS Code) | Retrosynthesis now automatically tries offline OPSIN when a target is not valid SMILES, so supported plaintext names can be submitted directly; documented why the local ethanol search remains unsolved. | backend/app/main.py, tests/test_evidence_api_reports.py, docs, reports | pytest 76 passed, 1 skipped; frontend build passed; live browser submission of `ethanol` resolved locally to CCO and returned the engine's unsolved target-only result without claiming a route. |
 
 ## 11. Error log (append newest at the bottom; never delete, mark `fixed`)
 | Date | Author | What you tried | Exact error / symptom | Cause / status |
@@ -157,5 +173,7 @@ or `frontend/dist`. Add a test for any change to screening, privacy guards or re
 | 2026-12-29 | Copilot (Copilot SDK in VS Code) | Initial live integration assertion expected a stock target to be `is_solved=true` | `assert False is True` | expectation was invalid for an arbitrary target: AiZynthFinder reports stock availability separately and may still return an unsolved tree. Test now verifies selected-stock metadata, not fabricated route success. |
 | 2026-12-29 | Copilot (Copilot SDK in VS Code) | Clean-lock check through Micromamba initially reported packages already satisfied from `/home/johnapple/.local/lib/python3.12/site-packages` | Environment inherited user-site packages, so it was not isolated | reran in `/tmp/retrosynth-lock-venv2`; all locked packages installed and `pip check` passed with no broken requirements |
 | 2026-12-29 | Copilot (Copilot SDK in VS Code) | Test attempted to send a non-ASCII bearer token through HTTPX | `UnicodeEncodeError: 'ascii' codec can't encode character '\\U0001f512' in position 7: ordinal not in range(128)` | test input was invalid for HTTP headers; removed the non-ASCII case and retained byte-based constant-time token comparison |
+| 2026-12-29 | Copilot (Copilot SDK in VS Code) | `micromamba run -n node20 npm run build --prefix frontend` | `critical libmamba The given prefix does not exist: "/home/johnapple/micromamba/envs/node20"` | fixed; Node 20 environment is at `/tmp/retrosynth-node20`; build passed using `micromamba run -p /tmp/retrosynth-node20 ...` |
+| 2026-12-29 | Copilot (Copilot SDK in VS Code) | Looked up OPSIN release using the assumed GitHub tag `2.10.0` | GitHub API returned HTTP 404 | fixed; actual release tag is `opsin-2.10.0`; its jar asset and published SHA-256 were verified before installation. |
 
 Template row: `| YYYY-MM-DD | who | command or action | exact error text | cause; fixed / open / workaround |`

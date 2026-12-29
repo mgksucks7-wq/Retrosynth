@@ -4,7 +4,8 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from backend.app import reports
+from backend.app import name_resolver, reports, retro
+from backend.app.db import Compound, Job
 from backend.app.evidence import (BRAVE_URL, EvidenceClient, EvidenceError, ExternalSearchBlocked,
                                   is_official)
 from backend.app.main import create_app
@@ -123,6 +124,104 @@ def test_validate_endpoint_and_save(client):
     assert ok["valid"] and ok["compound_id"] and "<svg" in ok["svg"]
     bad = client.post("/api/molecule/validate", json={"smiles": "C(C"}).json()
     assert bad["valid"] is False and bad["error"]
+
+
+def test_project_molecule_lifecycle_preserves_records_when_project_deleted(client, db):
+    created = client.post("/api/projects", json={"name": "  Benign examples  "})
+    assert created.status_code == 200
+    project = created.json()
+    assert project["name"] == "Benign examples"
+    assert client.post("/api/projects", json={"name": "Benign examples"}).status_code == 409
+    assert client.post("/api/projects", json={"name": "   "}).status_code == 422
+    assert client.get("/api/projects").json()[0]["compound_count"] == 0
+    with db.session() as session:
+        job = Job(
+            project_id=project["id"], kind="retrosynthesis", status="done",
+            target_smiles="CCO", config_json="{}",
+        )
+        session.add(job)
+        session.flush()
+        job_id = job.id
+    assert client.post("/api/molecule/validate", json={
+        "smiles": "CCO", "project_id": project["id"],
+    }).status_code == 422
+    assert client.post("/api/molecule/validate", json={
+        "smiles": "CCO", "save": True, "project_id": project["id"] + 1000,
+    }).status_code == 404
+
+    saved = client.post("/api/molecule/validate", json={
+        "smiles": "CCO", "name": "ethanol", "save": True, "project_id": project["id"],
+    })
+    assert saved.status_code == 200
+    project_detail = client.get(f"/api/projects/{project['id']}").json()
+    assert len(project_detail["compounds"]) == 1
+    assert project_detail["compounds"][0]["formula"] == "C2H6O"
+    assert project_detail["jobs"][0]["target"] == "CCO"
+    project_summary = client.get("/api/projects").json()[0]
+    assert project_summary["compound_count"] == 1 and project_summary["job_count"] == 1
+
+    deleted = client.delete(f"/api/projects/{project['id']}")
+    assert deleted.json() == {"ok": True, "preserved_compounds": 1, "preserved_jobs": 1}
+    assert client.get(f"/api/projects/{project['id']}").status_code == 404
+    with db.session() as session:
+        compound = session.get(Compound, saved.json()["compound_id"])
+        assert compound is not None and compound.project_id is None
+        job = session.get(Job, job_id)
+        assert job is not None and job.project_id is None
+
+
+def test_retro_search_can_be_associated_with_project(client, monkeypatch):
+    project = client.post("/api/projects", json={"name": "Search history"}).json()
+    seen = {}
+
+    def fake_start(runner, smiles, limits=None, starter_inchikeys=None, project_id=None):
+        seen.update(smiles=smiles, limits=limits, starter_inchikeys=starter_inchikeys, project_id=project_id)
+        return 42
+
+    monkeypatch.setattr(retro.JobRunner, "start", fake_start)
+    response = client.post("/api/retro/jobs", json={"smiles": "CCO", "project_id": project["id"]})
+    assert response.status_code == 200 and response.json()["job_id"] == 42
+    assert seen["smiles"] == "CCO" and seen["project_id"] == project["id"]
+    assert "project_id" not in seen["limits"]
+    assert client.post("/api/retro/jobs", json={"smiles": "CCO", "project_id": project["id"] + 1000}).status_code == 404
+
+
+def test_retro_search_resolves_a_plaintext_target_locally(client, monkeypatch):
+    seen = {}
+
+    monkeypatch.setattr(name_resolver, "resolve_name", lambda name, jar: ("C(C)O", None))
+
+    def fake_start(runner, smiles, limits=None, starter_inchikeys=None, project_id=None):
+        seen["smiles"] = smiles
+        return 42
+
+    monkeypatch.setattr(retro.JobRunner, "start", fake_start)
+    response = client.post("/api/retro/jobs", json={"smiles": "ethanol"})
+
+    assert response.status_code == 200 and response.json()["job_id"] == 42
+    assert seen["smiles"] == "CCO"
+
+    def unsupported(name, jar):
+        raise name_resolver.NameResolutionError("unsupported name")
+
+    monkeypatch.setattr(name_resolver, "resolve_name", unsupported)
+    invalid = client.post("/api/retro/jobs", json={"smiles": "not a chemical"})
+    assert invalid.status_code == 422
+    assert "offline chemical-name conversion failed" in invalid.json()["detail"]
+
+
+def test_local_name_to_smiles_api(client, monkeypatch):
+    monkeypatch.setattr(name_resolver, "resolve_name", lambda name, jar: ("C(C)O", None))
+    result = client.post("/api/molecule/resolve-name", json={"name": "ethanol"})
+
+    assert result.status_code == 200
+    assert result.json() == {"name": "ethanol", "smiles": "CCO", "formula": "C2H6O", "warning": None}
+
+    def unsupported(name, jar):
+        raise name_resolver.NameResolutionError("unsupported name")
+
+    monkeypatch.setattr(name_resolver, "resolve_name", unsupported)
+    assert client.post("/api/molecule/resolve-name", json={"name": "unknown"}).status_code == 422
 
 
 def test_screen_flow_via_api(client):

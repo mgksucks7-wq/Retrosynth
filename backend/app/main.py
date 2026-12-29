@@ -14,11 +14,12 @@ from urllib.parse import urlparse
 from fastapi import FastAPI, File, Form, HTTPException, Request, Response, UploadFile
 from fastapi.responses import JSONResponse, PlainTextResponse, HTMLResponse
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 
-from . import DISCLAIMER, __version__, chem, reference_data, retro, reports, screening
+from . import DISCLAIMER, __version__, chem, name_resolver, reference_data, retro, reports, screening
 from .config import Settings, get_settings
-from .db import AuditLog, Compound, Database, Job, ScreeningResult, Setting, EvidenceItem
+from .db import AuditLog, Compound, Database, EvidenceItem, Job, Project, ScreeningResult, Setting
 from .evidence import EvidenceClient, EvidenceError, ExternalSearchBlocked, is_stale
 
 LOCAL_HOSTS = {"127.0.0.1", "localhost", "[::1]", "::1", "testserver"}
@@ -39,6 +40,15 @@ class SmilesIn(BaseModel):
     smiles: str = Field(max_length=5000)
     name: str | None = Field(default=None, max_length=300)
     save: bool = False
+    project_id: int | None = None
+
+
+class ProjectIn(BaseModel):
+    name: str = Field(min_length=1, max_length=200)
+
+
+class NameResolveIn(BaseModel):
+    name: str = Field(min_length=1, max_length=300)
 
 
 class ScreenIn(BaseModel):
@@ -56,6 +66,8 @@ class SearchIn(BaseModel):
 
 class RetroIn(BaseModel):
     smiles: str = Field(max_length=5000)
+    starter_smiles: list[str] | None = Field(default=None, max_length=250)
+    project_id: int | None = None
     iteration_limit: int | None = None
     time_limit: int | None = None
     max_transforms: int | None = None
@@ -134,19 +146,117 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
         return retro.diagnostics(settings).to_dict()
 
     # ---- molecules ----------------------------------------------------------------------
+    @app.get("/api/projects")
+    def list_projects():
+        with db.session() as s:
+            rows = s.execute(
+                select(Project.id, Project.name, Project.created_at,
+                       func.count(func.distinct(Compound.id)), func.count(func.distinct(Job.id)))
+                .outerjoin(Compound, Compound.project_id == Project.id)
+                .outerjoin(Job, Job.project_id == Project.id)
+                .group_by(Project.id)
+                .order_by(Project.id.desc())
+            ).all()
+            return [
+                {"id": project_id, "name": name, "created_at": created_at.isoformat(),
+                 "compound_count": compound_count, "job_count": job_count}
+                for project_id, name, created_at, compound_count, job_count in rows
+            ]
+
+    @app.post("/api/projects")
+    def create_project(body: ProjectIn):
+        name = body.name.strip()
+        if not name:
+            raise HTTPException(422, "Project name cannot be blank.")
+        try:
+            with db.session() as s:
+                project = Project(name=name)
+                s.add(project)
+                s.flush()
+                return {"id": project.id, "name": project.name, "created_at": project.created_at.isoformat()}
+        except IntegrityError as exc:
+            raise HTTPException(409, "A project with that name already exists.") from exc
+
+    @app.get("/api/projects/{project_id}")
+    def get_project(project_id: int):
+        with db.session() as s:
+            project = s.get(Project, project_id)
+            if project is None:
+                raise HTTPException(404, "Project not found.")
+            compounds = s.scalars(
+                select(Compound).where(Compound.project_id == project_id).order_by(Compound.created_at.desc())
+            ).all()
+            jobs = s.scalars(
+                select(Job).where(Job.project_id == project_id).order_by(Job.created_at.desc())
+            ).all()
+            return {
+                "id": project.id,
+                "name": project.name,
+                "created_at": project.created_at.isoformat(),
+                "compounds": [
+                    {"id": compound.id, "name": compound.name, "smiles": compound.canonical_smiles,
+                     "formula": compound.formula, "inchikey": compound.inchikey,
+                     "created_at": compound.created_at.isoformat()}
+                    for compound in compounds
+                ],
+                "jobs": [
+                    {"id": job.id, "status": job.status, "target": job.target_smiles,
+                     "error": job.error, "created_at": job.created_at.isoformat(),
+                     "finished_at": job.finished_at.isoformat() if job.finished_at else None}
+                    for job in jobs
+                ],
+            }
+
+    @app.delete("/api/projects/{project_id}")
+    def delete_project(project_id: int):
+        with db.session() as s:
+            project = s.get(Project, project_id)
+            if project is None:
+                raise HTTPException(404, "Project not found.")
+            compounds = s.scalars(select(Compound).where(Compound.project_id == project_id)).all()
+            for compound in compounds:
+                compound.project_id = None
+            jobs = s.scalars(select(Job).where(Job.project_id == project_id)).all()
+            for job in jobs:
+                job.project_id = None
+            s.delete(project)
+            return {"ok": True, "preserved_compounds": len(compounds), "preserved_jobs": len(jobs)}
+
     @app.post("/api/molecule/validate")
     def validate(body: SmilesIn):
         rec = chem.validate_smiles(body.smiles, with_svg=True)
         out = rec.to_dict()
+        if body.project_id is not None and not body.save:
+            raise HTTPException(422, "Save the molecule to associate it with a project.")
         if rec.valid and body.save:
             with db.session() as s:
+                if body.project_id is not None and s.get(Project, body.project_id) is None:
+                    raise HTTPException(404, "Project not found.")
                 c = Compound(input_smiles=rec.input, canonical_smiles=rec.canonical_smiles,
                              inchikey=rec.inchikey, formula=rec.formula, mol_weight=rec.mol_weight,
-                             name=body.name)
+                             name=body.name, project_id=body.project_id)
                 s.add(c)
                 s.flush()
                 out["compound_id"] = c.id
         return out
+
+    @app.post("/api/molecule/resolve-name")
+    def resolve_chemical_name(body: NameResolveIn):
+        try:
+            smiles, warning = name_resolver.resolve_name(body.name, settings.opsin_jar)
+        except name_resolver.NameResolverUnavailable as exc:
+            raise HTTPException(503, str(exc))
+        except name_resolver.NameResolutionError as exc:
+            raise HTTPException(422, str(exc))
+        rec = chem.validate_smiles(smiles)
+        if not rec.valid:
+            raise HTTPException(502, f"Local name converter returned an invalid SMILES: {rec.error}")
+        return {
+            "name": body.name.strip(),
+            "smiles": rec.canonical_smiles,
+            "formula": rec.formula,
+            "warning": warning,
+        }
 
     @app.post("/api/molecule/import")
     async def import_molecules(file: UploadFile = File(...)):
@@ -258,8 +368,35 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
     def retro_start(body: RetroIn):
         rec = chem.validate_smiles(body.smiles)
         if not rec.valid:
-            raise HTTPException(422, f"Invalid structure: {rec.error}")
+            try:
+                resolved_smiles, _ = name_resolver.resolve_name(body.smiles, settings.opsin_jar)
+            except name_resolver.NameResolutionError as exc:
+                raise HTTPException(422, f"Invalid structure; offline chemical-name conversion failed: {exc}")
+            except name_resolver.NameResolverUnavailable as exc:
+                raise HTTPException(422, f"Invalid structure: {rec.error}. {exc}")
+            rec = chem.validate_smiles(resolved_smiles)
+            if not rec.valid:
+                raise HTTPException(502, f"Local name converter returned an invalid SMILES: {rec.error}")
+        starter_inchikeys = None
+        if body.starter_smiles is not None:
+            if not body.starter_smiles:
+                raise HTTPException(422, "Enter at least one starting material SMILES.")
+            starter_inchikeys = []
+            seen_starters = set()
+            for index, smiles in enumerate(body.starter_smiles, start=1):
+                if len(smiles) > chem.MAX_INPUT_LEN:
+                    raise HTTPException(422, f"Starting material {index} exceeds the 5000-character limit.")
+                starter = chem.validate_smiles(smiles)
+                if not starter.valid:
+                    raise HTTPException(422, f"Starting material {index} is invalid: {starter.error}")
+                if not starter.inchikey:
+                    raise HTTPException(422, f"Starting material {index} could not be assigned an InChIKey.")
+                if starter.inchikey not in seen_starters:
+                    starter_inchikeys.append(starter.inchikey)
+                    seen_starters.add(starter.inchikey)
         with db.session() as s:
+            if body.project_id is not None and s.get(Project, body.project_id) is None:
+                raise HTTPException(404, "Project not found.")
             target_screen = screening.screen(s, inchikey=rec.inchikey)
         if any(not match.is_sample for match in target_screen.matches):
             raise HTTPException(
@@ -268,8 +405,11 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
                 "Screening and reporting remain available.",
             )
         limits = {k: v for k, v in body.model_dump().items() if k != "smiles" and v is not None}
+        limits.pop("starter_smiles", None)
+        limits.pop("project_id", None)
         try:
-            job_id = jobs.start(rec.canonical_smiles, limits)
+            job_id = jobs.start(rec.canonical_smiles, limits, starter_inchikeys=starter_inchikeys,
+                                project_id=body.project_id)
         except RuntimeError as exc:
             raise HTTPException(503, str(exc))
         except ValueError as exc:

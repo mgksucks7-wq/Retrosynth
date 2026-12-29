@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from backend.app import reports, retro
+from backend.app import chem, reports, retro
 from backend.app.db import Job, ReferenceRecord, ReferenceSnapshot
 from backend.app.main import create_app
 from conftest import SAMPLE, authenticated_test_client
@@ -131,3 +131,42 @@ def test_non_sample_exact_target_match_blocks_route_generation(client, db):
     response = client.post("/api/retro/jobs", json={"smiles": ASPIRIN})
     assert response.status_code == 403
     assert "route generation is blocked" in response.json()["detail"]
+
+
+def test_route_start_validates_and_passes_user_starter_chemicals(settings, db, monkeypatch):
+    received = {}
+
+    def fake_start(self, smiles, limits=None, starter_inchikeys=None, project_id=None):
+        received.update(smiles=smiles, limits=limits, starter_inchikeys=starter_inchikeys,
+                        project_id=project_id)
+        return 42
+
+    monkeypatch.setattr(retro.JobRunner, "start", fake_start)
+    client = authenticated_test_client(create_app(settings, db))
+    payload = {
+        "smiles": ASPIRIN,
+        "starter_smiles": ["CCO", "C(C)O", "CC(=O)O"],
+        "iteration_limit": 50,
+    }
+
+    response = client.post("/api/retro/jobs", json=payload)
+
+    assert response.status_code == 200
+    assert response.json()["job_id"] == 42
+    assert received["smiles"] == ASPIRIN
+    assert received["limits"] == {"iteration_limit": 50}
+    assert received["project_id"] is None
+    assert received["starter_inchikeys"] == [
+        chem.validate_smiles("CCO").inchikey,
+        chem.validate_smiles("CC(=O)O").inchikey,
+    ]
+
+    default_stock = client.post("/api/retro/jobs", json={"smiles": ASPIRIN})
+    assert default_stock.status_code == 200
+    assert received["starter_inchikeys"] is None
+
+    invalid = client.post("/api/retro/jobs", json={**payload, "starter_smiles": ["C(C"]})
+    assert invalid.status_code == 422
+    assert "Starting material 1 is invalid" in invalid.json()["detail"]
+    empty = client.post("/api/retro/jobs", json={**payload, "starter_smiles": []})
+    assert empty.status_code == 422

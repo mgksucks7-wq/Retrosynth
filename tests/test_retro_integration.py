@@ -3,6 +3,7 @@ They never fake routes. In a plain checkout they are skipped (and reported as sk
 import gzip
 import json
 import os
+import stat
 import time
 from pathlib import Path
 
@@ -10,7 +11,7 @@ import pytest
 import yaml
 from sqlalchemy import select
 
-from backend.app import retro
+from backend.app import chem, retro
 from backend.app.db import Job
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -78,6 +79,33 @@ def test_real_downloaded_config_shape_with_sanitized_relative_paths(settings, tm
     assert retro._configured_stocks(job_dir / "config.yml") == ["zinc"]
 
 
+def test_job_config_uses_only_user_starters_when_supplied(settings, tmp_path, monkeypatch):
+    config = tmp_path / "config.yml"
+    config.write_text(
+        "stock:\n"
+        "  zinc: stock/zinc.hdf5\n"
+        "  stop_criteria:\n"
+        "    price: 10\n"
+    )
+    monkeypatch.setenv("AIZYNTH_CONFIG", str(config))
+    job_dir = tmp_path / "job"
+    job_dir.mkdir()
+    ethanol_key = "LFQSCWFLJHTTHZ-UHFFFAOYSA-N"
+
+    copied_path = retro.build_job_config(settings, {}, job_dir, [ethanol_key])
+    copied = yaml.safe_load(copied_path.read_text())
+
+    assert copied["stock"] == {
+        "user_starters": {"type": "inchiset", "path": str(job_dir / "starter_inchikeys.txt")},
+        "stop_criteria": {"price": 10},
+    }
+    starter_file = job_dir / "starter_inchikeys.txt"
+    assert starter_file.read_text() == ethanol_key + "\n"
+    assert stat.S_IMODE(starter_file.stat().st_mode) == 0o600
+    assert retro._configured_stocks(copied_path) == ["user_starters"]
+    assert retro._referenced_paths(copied) == [str(job_dir / "starter_inchikeys.txt")]
+
+
 def test_parse_output_from_real_aspirin_search(tmp_path):
     source = json.loads((FIXTURES / "aizynth_4_4_1_aspirin_unsolved.json").read_text())
     output = tmp_path / "output.json.gz"
@@ -114,6 +142,33 @@ def test_missing_selectable_stock_rejected_before_creating_job(settings, db, tmp
         assert session.scalar(select(Job.id)) is None
 
 
+def test_engine_start_failure_marks_job_failed_and_closes_log(settings, db, tmp_path, monkeypatch):
+    config = tmp_path / "config.yml"
+    config.write_text("stock:\n  zinc: /tmp/zinc.hdf5\n")
+    monkeypatch.setenv("AIZYNTH_CONFIG", str(config))
+    monkeypatch.setattr(retro, "diagnostics", lambda _: retro.Diagnostics(
+        True, "/fake/aizynthcli", "4.4.1", str(config), True, [], True, [],
+    ))
+    captured = {}
+
+    def fail_start(*args, **kwargs):
+        captured["log"] = kwargs["stdout"]
+        raise PermissionError("permission denied")
+
+    monkeypatch.setattr(retro.subprocess, "Popen", fail_start)
+    runner = retro.JobRunner(settings, db)
+
+    with pytest.raises(RuntimeError, match="Could not prepare or start AiZynthFinder job"):
+        runner.start("CCO")
+
+    assert captured["log"].closed
+    with db.session() as session:
+        job = session.scalar(select(Job))
+        assert job.status == "failed"
+        assert "permission denied" in job.error
+        assert job.finished_at is not None
+
+
 @pytest.mark.integration
 def test_real_search_and_cancel(real_backend, db):
     runner = retro.JobRunner(real_backend, db)
@@ -129,6 +184,17 @@ def test_real_search_and_cancel(real_backend, db):
     assert row["stock_info"]["CC(=O)O"] == ["zinc"]
     assert row["precursors_availability"] == "zinc"
     assert "scores" in info["result"]["note"]
+    starter_key = chem.validate_smiles("CCO").inchikey
+    custom_job = runner.start("CCO", {"iteration_limit": 20, "time_limit": 30},
+                              starter_inchikeys=[starter_key])
+    deadline = time.time() + 240
+    while time.time() < deadline:
+        custom_info = runner.result(custom_job)
+        if custom_info["status"] != "running":
+            break
+        time.sleep(2)
+    assert custom_info["status"] == "done", custom_info
+    assert custom_info["result"]["rows"][0]["stock_info"]["CCO"] == ["user_starters"]
     job2 = runner.start("CC(=O)Oc1ccccc1C(=O)O", {"iteration_limit": 5000, "time_limit": 3000})
     assert runner.cancel(job2) and runner.result(job2)["status"] == "cancelled"
     with db.session() as s:
