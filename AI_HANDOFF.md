@@ -24,7 +24,7 @@ Original spec: the owner's "Master Build Prompt: Fully Functional Local Molecula
 
 Owner: GitHub `mgksucks7-wq`. Repo is **private** and must stay private.
 
-Continuing the build? Use the ready-made prompt in `docs/CONTINUE_BUILD_PROMPT.md`.
+Continuing the build? Use the ready-made prompt in `docs/CONTINUE_BUILD_PROMPT.md`. In VS Code with GitHub Copilot, run `/build-retrosynth` (`.github/prompts/build-retrosynth.prompt.md`); standing rules are in `.github/copilot-instructions.md`.
 
 ## 2. Non-negotiable rules (from the spec)
 1. **Screen and flag; never optimize routes to evade chemical controls.** Do not add precursor
@@ -132,6 +132,7 @@ or `frontend/dist`. Add a test for any change to screening, privacy guards or re
 | 2026-12-28 | Claude Sonnet 5.5 | Aligned the app environment to Python 3.12 (was 3.11) so it matches requirements.lock, which was built on 3.12.3. Reviewed the Copilot commits: RDKit pin for AiZynthFinder 4.4.1 was my error (I wrote rdkit>=2024.3 without checking). | scripts/install.sh, environment.yml, docs/ADR-001-architecture.md, docs/INSTALL.md, README.md, AI_HANDOFF.md | pytest 50 passed, 1 skipped (sandbox, rdkit 2026.9, not the pinned 2023.9.6); install.sh syntax check only, NOT run |
 | 2026-12-28 | Copilot (GPT-5.2) | Aligned installer/docs with Python 3.12, made the lock portable and index-compatible, fixed config path detection, and built the UI | scripts, requirements.lock, backend/app/retro.py, tests, docs, frontend build | fresh lock install passed; 49 passed, 2 skipped; Pop!_OS install, doctor, pip check, frontend/API smoke passed |
 | 2026-12-29 | Claude Sonnet 5.5 | Reviewed commit 29182c3 (Copilot): installer/lock/config-path fixes verified by the owner's machine run. Added a continuation prompt for other AIs. | docs/CONTINUE_BUILD_PROMPT.md, AI_HANDOFF.md | pytest 50 passed, 1 skipped in my sandbox (not the owner's machine); docs only |
+| 2026-12-29 | Claude Sonnet 5.5 | Added GitHub Copilot (VS Code) files: standing instructions and a `/build-retrosynth` agent prompt covering all remaining phases. File formats checked against current VS Code/GitHub docs; not yet run in Copilot. | .github/copilot-instructions.md, .github/prompts/build-retrosynth.prompt.md, AI_HANDOFF.md | docs only; pytest unchanged |
 
 ## 11. Error log (append newest at the bottom; never delete, mark `fixed`)
 | Date | Author | What you tried | Exact error / symptom | Cause / status |
