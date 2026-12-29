@@ -52,5 +52,6 @@ Their separate license terms have not been verified.
 
 ## Release status
 
-The requested `retrosynth-0.2.0.zip` has not been created yet. No model files,
-database files, secrets, or `frontend/dist/` output should be added to Git or a release ZIP.
+The source archive is available at `/home/johnapple/retroisythn/retrosynth-0.2.0.zip`.
+It is generated from committed `HEAD`; no model files, databases, secrets, or `frontend/dist/`
+output should be added to Git or a release ZIP.

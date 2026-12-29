@@ -23,6 +23,7 @@ release validation beyond the stated scope.
 
 ## Release artifact
 
-The versioned source ZIP is generated from committed `HEAD` as
-`../retrosynth-0.2.0.zip` after the acceptance documentation is committed. It excludes local
-models, stock files, databases, secrets, and generated `frontend/dist/`.
+The versioned source ZIP is generated from committed `HEAD` at
+`/home/johnapple/retroisythn/retrosynth-0.2.0.zip`. It excludes local models, stock files,
+databases, secrets, and generated `frontend/dist/`. The archive is source-only and does not
+indicate release readiness.

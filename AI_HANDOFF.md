@@ -96,7 +96,7 @@ Alembic; all 5 jobs were preserved, and it still contains no projects or referen
 - Database backups and restore workflow beyond the automatic pre-migration SQLite backup; Alembic upgrade path is implemented and tested.
 - ASKCOS / LARC integration (not evaluated). Graph library for routes (UI uses a nested list).
 - Project JSON download/import round-trip is not automated; JSON export currently acts as a backup, not an import format.
-- GitHub Actions workflow has been added but not observed running on GitHub; full release archive/acceptance pass remains.
+- GitHub Actions workflow has been added but not observed running on GitHub; the acceptance table and source-only ZIP exist, but the release remains NOT READY because documented acceptance gaps remain.
 - Local LLM, database backup/restore, identity lookup by CAS, and live research evidence linked to reports.
 
 **Still not verified end-to-end:**
@@ -177,6 +177,7 @@ or `frontend/dist`. Add a test for any change to screening, privacy guards or re
 | 2026-12-29 | Copilot (Copilot SDK in VS Code) | Saved a machine-specific inventory of repository, runtime, data, model, QA-output, and launcher paths, distinguishing generated/temporary files and noting the release ZIP is not yet created. | docs/LOCAL_PATHS.md, AI_HANDOFF.md | Documentation-only update. |
 | 2026-12-29 | Copilot (Copilot SDK in VS Code) | Corrected Host-header parsing so bracketed foreign hosts and malformed Origin values are rejected; added regression coverage and recorded source-based safety findings. | backend/app/main.py, tests/test_evidence_api_reports.py, reports/SAFETY_AUDIT.md, AI_HANDOFF.md | Focused Host/Origin regression passed; full-suite result is recorded in reports/TEST_REPORT.md. |
 | 2026-12-29 | Copilot (Copilot SDK in VS Code) | Replaced generic license notes with installed/lockfile package metadata and added the requested 14-criterion acceptance table with explicit evidence and limitations. | docs/LICENSES.md, reports/ACCEPTANCE.md, AI_HANDOFF.md | Documentation-only update; full backend and frontend results are recorded in reports/TEST_REPORT.md. |
+| 2026-12-29 | Copilot (Copilot SDK in VS Code) | Generated and checked the source-only `retrosynth-0.2.0.zip` from committed HEAD; documented the archive location and excluded asset classes. | reports/ACCEPTANCE.md, docs/LOCAL_PATHS.md, docs/STATUS.md, AI_HANDOFF.md | Archive verified to contain 99 entries, including acceptance/license/safety reports, with no DB, model, secret-key, or frontend build entries. |
 
 ## 11. Error log (append newest at the bottom; never delete, mark `fixed`)
 | Date | Author | What you tried | Exact error / symptom | Cause / status |
@@ -215,5 +216,6 @@ or `frontend/dist`. Add a test for any change to screening, privacy guards or re
 | 2026-12-29 | Copilot (Copilot SDK in VS Code) | First Alembic v1-to-v2 migration test using `op.add_column` with a foreign key | `NotImplementedError: No support for ALTER of constraints in SQLite dialect. Please refer to the batch mode feature which allows for SQLite migrations using a copy-and-move strategy.` | Fixed using `op.batch_alter_table(..., recreate="always")`; migration test rerun. |
 | 2026-12-29 | Copilot (Copilot SDK in VS Code) | Retried the Alembic SQLite migration using batch mode with an unnamed foreign key | `ValueError: Constraint must have a name` | Fixed by naming the foreign key constraint; migration and backup tests pass. |
 | 2026-12-29 | Copilot (Copilot SDK in VS Code) | `./.venv/bin/python -c 'import pyarrow'` | `ImportError: pyarrow requires NumPy 2.0 or newer, found 1.26.4` | Open environment mismatch: repository `.venv` has PyArrow 27.0.0, while the lock and AiZynthFinder environment use PyArrow 19.0.1. The full pytest suite passes; actual engine integration uses the compatible Micromamba environment. No package installation was performed. |
+| 2026-12-29 | Copilot (Copilot SDK in VS Code) | Initial release archive verification command used host `python` | `/bin/bash: line 1: python: command not found` | The source ZIP was created successfully; verification rerun with `./.venv/bin/python` passed. Host PATH does not include a `python` executable. |
 
 Template row: `| YYYY-MM-DD | who | command or action | exact error text | cause; fixed / open / workaround |`
