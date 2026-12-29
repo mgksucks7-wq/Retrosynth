@@ -5,36 +5,51 @@
 Generated: 2026-12-29  |  Pop!_OS 24.04  |  Python 3.12.16
 AiZynthFinder 4.4.1  |  NumPy 1.26.4  |  PyArrow 19.0.1  |  Node.js 20
 
-Backend: `./.venv/bin/pytest -q` -> **95 passed, 1 skipped** (the real-engine test is separately run with the engine
+Backend: `./.venv/bin/pytest -q` -> **98 passed, 1 skipped** (8 third-party RDKit deprecation warnings; the real-engine test is separately run with the engine
 environment and model config available).
 Real integration: `AIZYNTH_CONFIG=/home/johnapple/MolecularAI/models/aizynthfinder/config.yml micromamba run -n retrosynth .venv/bin/pytest -q -m integration tests/test_retro_integration.py -k real_search_and_cancel`
 -> **1 passed, 8 deselected**. This ran a configured-stock search, a user-starter-only custom-stock search, and
 verified process-group cancellation.
 Frontend: `micromamba run -p /tmp/retrosynth-node20 npm run build --prefix frontend` -> passed; full `npm audit` after the Vite upgrade -> 0 vulnerabilities.
+The current full-suite run also verified that molecule and reference uploads are rejected above 20 MiB without reading the full payload; the focused upload/route/migration batch passed **38 tests**.
+Real route diagnosis: original config direct CLI aspirin -> `is_solved=true`, 1 step, 46 routes,
+`policy_used_counts={"uspto":63}`, profiling `expansion_calls=28`, `iterations=100`,
+`reactants_generations=1027`. Original config ibuprofen -> unsolved at 100 iterations, 147 routes,
+`number_of_steps=6`, `policy_used_counts={"uspto":555}`, `expansion_calls=428`,
+`reactants_generations=4270`. The app copy matched the original outside the explicit search limits
+(`iteration_limit=500`, `time_limit=120`, `max_transforms=6`). Reproducing the old sorted YAML order on aspirin
+returned `is_solved=false`, 0 steps, 1 route, empty policy counts, one expansion call, and 50 reactants.
+AiZynthFinder chooses the first configured expansion policy by default; `yaml.safe_dump` sorting put ringbreaker
+first. `build_job_config` now preserves the original `uspto`, `ringbreaker` order. Direct CLI with the corrected
+app config solved ibuprofen in 3 steps and 745 routes. A separate local browser run completed in 35 seconds with
+746 routes and rendered a three-reaction tree. This confirms actual engine output only; it is not independent
+chemical validation.
 Offline name conversion: OPSIN 2.10.0 jar checksum verified and installed under `~/MolecularAI/tools/opsin`;
 the API and browser UI converted `ethanol` and `aspirin` locally to RDKit-valid SMILES. Retrosynthesis now also
 resolves supported plaintext target names locally when submitted directly. Unsupported names return HTTP 422; no
 external lookup is made. The installer and doctor script syntax checks passed.
 Projects: API tests cover project creation, duplicate/blank-name rejection, saving and listing molecules, and
-deleting a project while preserving its saved records and route-job history; a migration test confirms the v1
-database upgrade preserves existing jobs. The browser UI was manually exercised for project creation and saving a
-molecule, and for importing a local SMI file into the optional available-chemical inventory. Search-history
-reopening was exercised against a real local search: acetic acid was identified in the configured zinc stock while
-the engine returned no precursor route, and the UI explained this accurately. A direct `ethanol` search resolved to
-CCO but remained unsolved: the engine reported no stock match, one target node, zero transforms, and no policy
-counts, so it generated no candidate disconnection. Browser download capture and JSON import are not automated.
+deleting a project while preserving its saved records and route-job history; Alembic tests confirm v1-to-current
+migration, preservation of existing jobs, a version-1 backup with mode `0600`, and current revision stamping for
+fresh databases. In the browser, an ibuprofen molecule and project were saved, a real
+search was run in that project, and the completed search was reopened from project history. The search displayed
+746 routes; opening Route 1 rendered three reaction nodes. The route screen enumerated 14 unique compounds across
+the 8 displayed routes; with no reference records, all were UNKNOWN / Not clearance. Status and text filters
+reduced the view to the expected single matching compound.
 Dependency lock: regenerated from the installed Python 3.12 environment and installed in an isolated Python 3.12
 virtualenv; `pip check` reports no broken requirements. PyArrow pins to 19.0.1 alongside NumPy 1.26.4.
-The browser UI was manually exercised with a target SMILES and both a pasted optional available-chemical list and
-the list left blank. The live ethanol searches completed but returned no complete route; with blank inventory,
-ethanol was not in the configured catalog. The API integration test verified the engine's `stock_info` identifies a
-submitted stock as `user_starters`; omitting the list follows the configured-catalog path. The compound screen
-displayed UNKNOWN / Not clearance without reference data; text filtering to an absent term showed 0 of 1 compounds.
-Local SMI upload was manually tested in the browser; CSV/SDF/MOL upload is implemented and type-checked but not
-separately browser-tested. The earlier aspirin search also remained an unsolved target-only tree. No useful
-synthesis route has been demonstrated.
-The real output parser is also covered by a trimmed fixture. Screening and route JSON reports include source snapshot
+The API integration test verifies `stock_info` identifies a submitted stock as `user_starters`; omitting the list
+uses the configured catalog. Local SMI upload was manually tested in the browser; CSV/SDF/MOL upload is implemented
+and type-checked but not separately browser-tested. Screening route API tests use the repository SAMPLE dataset
+for listed and conflicting cases, plus all-unknown and all-no-exact-match cases; all use the shared
+`screening.compliance_label` path and no-match remains Not clearance.
+The API regression also confirms a non-sample LISTED target stays visibly flagged while retrosynthesis can start
+independently of that screening result.
+The real output parser is covered by a trimmed, captured ibuprofen route fixture. Tests check its real `mol` and
+`reaction` tree nodes, stock flags, scores, metadata, and the locations of all six molecules. Screening and route JSON reports include source snapshot
 labels and SHA-256 values; the API tests parse both output types, and the isolated browser generated report blob links.
+During the browser run the HTML, CSV and JSON route report endpoints each returned HTTP 200 and created `blob:`
+links. An on-disk browser download and actual PDF file were not verified.
 The per-user clickable desktop launcher is installed and desktop-file validation passes; its startup/reuse behavior
 is covered by six focused tests.
 Model/stock assets are installed locally. The AiZynthFinder code is MIT; separate model/stock asset terms could not

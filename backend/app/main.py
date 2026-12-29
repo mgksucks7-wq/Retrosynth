@@ -23,6 +23,14 @@ from .db import AuditLog, Compound, Database, EvidenceItem, Job, Project, Screen
 from .evidence import EvidenceClient, EvidenceError, ExternalSearchBlocked, is_stale
 
 LOCAL_HOSTS = {"127.0.0.1", "localhost", "[::1]", "::1", "testserver"}
+MAX_UPLOAD_BYTES = 20 * 1024 * 1024
+
+
+async def _read_upload_limited(file: UploadFile) -> bytes:
+    data = await file.read(MAX_UPLOAD_BYTES + 1)
+    if len(data) > MAX_UPLOAD_BYTES:
+        raise HTTPException(413, "File too large")
+    return data
 
 
 def get_api_key() -> str | None:
@@ -262,9 +270,7 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
 
     @app.post("/api/molecule/import")
     async def import_molecules(file: UploadFile = File(...)):
-        data = await file.read()
-        if len(data) > 20 * 1024 * 1024:
-            raise HTTPException(413, "File too large")
+        data = await _read_upload_limited(file)
         name = (file.filename or "").lower()
         text = data.decode("utf-8", errors="replace")
         if name.endswith((".sdf", ".sd")):
@@ -325,7 +331,7 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
     @app.post("/api/reference/import")
     async def import_reference(file: UploadFile = File(...), label: str = Form(...),
                                is_sample: bool = Form(False)):
-        data = await file.read()
+        data = await _read_upload_limited(file)
         try:
             rep = reference_data.import_reference(db, data, file.filename or "upload.csv", label,
                                                   is_sample, settings.snapshots_dir)
@@ -397,16 +403,10 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
                 if starter.inchikey not in seen_starters:
                     starter_inchikeys.append(starter.inchikey)
                     seen_starters.add(starter.inchikey)
-        with db.session() as s:
-            if body.project_id is not None and s.get(Project, body.project_id) is None:
-                raise HTTPException(404, "Project not found.")
-            target_screen = screening.screen(s, inchikey=rec.inchikey)
-        if any(not match.is_sample for match in target_screen.matches):
-            raise HTTPException(
-                403,
-                "Target has an exact match in active hazard/regulatory reference data; route generation is blocked. "
-                "Screening and reporting remain available.",
-            )
+        if body.project_id is not None:
+            with db.session() as s:
+                if s.get(Project, body.project_id) is None:
+                    raise HTTPException(404, "Project not found.")
         limits = {k: v for k, v in body.model_dump().items() if k != "smiles" and v is not None}
         limits.pop("starter_smiles", None)
         limits.pop("project_id", None)

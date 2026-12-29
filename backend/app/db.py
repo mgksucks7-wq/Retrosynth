@@ -3,9 +3,14 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import sqlite3
 from contextlib import contextmanager
+from pathlib import Path
 from typing import Iterator
 
+from alembic import command
+from alembic.config import Config
+from alembic.script import ScriptDirectory
 from sqlalchemy import (Boolean, DateTime, Float, ForeignKey, Integer, String, Text,
                         create_engine, event, select)
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sessionmaker
@@ -137,7 +142,10 @@ class SchemaMeta(Base):
 
 class Database:
     def __init__(self, path):
-        path = str(path)
+        path = Path(path).expanduser().resolve()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        self.path = path
+        self.last_backup_path: Path | None = None
         self.engine = create_engine(f"sqlite:///{path}", future=True)
 
         @event.listens_for(self.engine, "connect")
@@ -146,24 +154,104 @@ class Database:
             cur.execute("PRAGMA foreign_keys=ON")
             cur.close()
 
-        Base.metadata.create_all(self.engine)
+        self._initialize_schema()
         self._Session = sessionmaker(self.engine, expire_on_commit=False)
+
+    def _inspect_schema(self) -> tuple[str, str | int | None]:
+        if not self.path.is_file() or self.path.stat().st_size == 0:
+            return "fresh", None
+        uri = self.path.as_uri() + "?mode=ro"
+        conn = sqlite3.connect(uri, uri=True)
+        try:
+            tables = {row[0] for row in conn.execute(
+                "SELECT name FROM sqlite_master WHERE type='table'"
+            )}
+            if not tables:
+                return "fresh", None
+            if "alembic_version" in tables:
+                row = conn.execute("SELECT version_num FROM alembic_version LIMIT 1").fetchone()
+                return "alembic", row[0] if row else None
+            version_row = None
+            if "schema_meta" in tables:
+                version_row = conn.execute(
+                    "SELECT version FROM schema_meta ORDER BY id LIMIT 1"
+                ).fetchone()
+            columns = ({row[1] for row in conn.execute("PRAGMA table_info(jobs)")}
+                       if "jobs" in tables else set())
+        finally:
+            conn.close()
+        version = version_row[0] if version_row else (
+            1 if "jobs" in tables and "project_id" not in columns else SCHEMA_VERSION
+        )
+        return "legacy", int(version)
+
+    def _backup_before_migration(self) -> Path:
+        stamp = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%S.%fZ")
+        backup = self.path.with_name(f"{self.path.stem}.pre-migration-{stamp}{self.path.suffix}")
+        source = sqlite3.connect(self.path)
+        destination = sqlite3.connect(backup)
+        try:
+            source.backup(destination)
+        finally:
+            destination.close()
+            source.close()
+        backup.chmod(0o600)
+        self.last_backup_path = backup
+        return backup
+
+    def _alembic_config(self) -> Config:
+        config = Config()
+        config.set_main_option("script_location", str(Path(__file__).resolve().parents[2] / "migrations"))
+        return config
+
+    def _alembic(self, action: str, revision: str) -> None:
+        config = self._alembic_config()
+        with self.engine.connect() as connection:
+            config.attributes["connection"] = connection
+            getattr(command, action)(config, revision)
+
+    def _initialize_schema(self) -> None:
+        state, revision = self._inspect_schema()
+        if state == "legacy":
+            if int(revision) > SCHEMA_VERSION:
+                raise RuntimeError(
+                    f"Database schema version {revision} is newer than supported version {SCHEMA_VERSION}."
+                )
+            self._backup_before_migration()
+            Base.metadata.create_all(self.engine)
+            if int(revision) < SCHEMA_VERSION:
+                self._alembic("stamp", "0001_legacy_v1")
+                self._alembic("upgrade", "head")
+            else:
+                self._alembic("stamp", "head")
+        elif state == "fresh":
+            Base.metadata.create_all(self.engine)
+            with self.engine.begin() as conn:
+                conn.exec_driver_sql("INSERT INTO schema_meta (version) VALUES (?)", (SCHEMA_VERSION,))
+            self._alembic("stamp", "head")
+        else:
+            head = ScriptDirectory.from_config(self._alembic_config()).get_current_head()
+            if revision != head:
+                self._backup_before_migration()
+                if revision == "0001_legacy_v1":
+                    Project.__table__.create(self.engine, checkfirst=True)
+                    SchemaMeta.__table__.create(self.engine, checkfirst=True)
+                self._alembic("upgrade", "head")
+            Base.metadata.create_all(self.engine)
+
         with self.engine.begin() as conn:
             row = conn.exec_driver_sql("SELECT version FROM schema_meta ORDER BY id LIMIT 1").first()
-            columns = {info[1] for info in conn.exec_driver_sql("PRAGMA table_info(jobs)")}
-            version = row[0] if row else (1 if "project_id" not in columns else SCHEMA_VERSION)
+            version = row[0] if row else SCHEMA_VERSION
             if version > SCHEMA_VERSION:
                 raise RuntimeError(
                     f"Database schema version {version} is newer than supported version {SCHEMA_VERSION}."
                 )
             if row is None:
                 conn.exec_driver_sql("INSERT INTO schema_meta (version) VALUES (?)", (version,))
-            if version < 2:
-                if "project_id" not in columns:
-                    conn.exec_driver_sql(
-                        "ALTER TABLE jobs ADD COLUMN project_id INTEGER REFERENCES projects(id)"
-                    )
-                conn.exec_driver_sql("UPDATE schema_meta SET version = ?", (SCHEMA_VERSION,))
+            if version != SCHEMA_VERSION:
+                raise RuntimeError(
+                    f"Database schema version {version} did not reach supported version {SCHEMA_VERSION}."
+                )
 
     @contextmanager
     def session(self) -> Iterator[Session]:

@@ -10,9 +10,9 @@ separate IDs.
 
 | Status | Count |
 |---|---:|
-| PASS | 41 |
+| PASS | 42 |
 | FAIL | 0 |
-| PARTIAL | 18 |
+| PARTIAL | 17 |
 | MISSING | 6 |
 | BLOCKED | 3 |
 | UNVERIFIED | 3 |
@@ -26,11 +26,11 @@ requirements remain release gaps.
 | Feature | Implementation and test | Result |
 |---|---|---|
 | Chemistry input | RDKit validation and identifiers tested for benign, malformed, charged, stereochemical and mixture examples; local OPSIN name conversion exercised in API/UI | PASS for tested flows; edge import/identity cases remain partial |
-| Actual retrosynthesis | AiZynthFinder 4.4.1 and local model/config used by real integration; search, stock selection, output parsing and cancellation exercised | Engine integration works, but observed ethanol/aspirin searches produced no complete route |
+| Actual retrosynthesis | AiZynthFinder 4.4.1 direct CLI and app jobs used local models/config; aspirin solved in 1 step and a browser ibuprofen job rendered a real 3-step route; stock selection and cancellation exercised | Route search and display now work for observed targets. Model-generated chemistry has not been independently validated; ethanol/paracetamol remain untested after the fix |
 | Hazard/regulatory screening | Synthetic isolated records exercise exact structure/CAS/source, name-only possible match, conflicts, UNKNOWN and NO MATCH | Logic works; no authoritative dataset is present, so no real regulatory conclusion can be drawn |
 | Evidence lookup | Mocked Brave-compatible transport tests cover confirmation, local-only, errors, cache and source allowlist | No live provider request; research evidence is not linked to reports |
 | Projects/database | Project create/save, history reopen, migration and preservation on deletion; project-delete audit event tested | Core persistence works; backup/restore and corruption recovery are absent/unverified |
-| GUI | All seven existing tabs navigated; name resolution, screening, project history, report links, cancellation and clickable shortcut setup exercised | Existing tabs work; desktop shortcut is installed and validated; several requested dedicated work areas and responsive/accessibility tests are missing |
+| GUI | All seven existing tabs navigated; real 3-step route rendered; project save/history reopen, route screening/filter, HTML/CSV/JSON exports and cancellation exercised | Existing flows work for tested cases; saved-download file/PDF output, several dedicated work areas, and responsive/accessibility remain unverified |
 | Reports | HTML escaping, CSV parsing/columns and JSON report shapes/provenance tested; screening and route JSON blob links observed in browser | HTML/CSV/JSON generation works; saved download file and actual PDF are unverified; research evidence is omitted explicitly |
 | Installer/launcher | Prior target-host install/launch/doctor and dependency checks recorded | Existing setup works; clean/interrupted installation and full uninstall were not run |
 
@@ -43,7 +43,7 @@ requirements remain release gaps.
 - **Chemistry/engine:** RDKit 2023.09.6; AiZynthFinder 4.4.1 with local models/config; real search integration passed.
 - **ONNX/GPU:** ONNX Runtime 1.26.0 providers reported Azure and CPU, no CUDA provider. GPU inference is not claimed.
 - **Dependencies:** `pip check` clean; Vite production build and TypeScript check passed.
-- **Database:** SQLite schema version 2; v1-to-v2 migration test preserves search data. No backup/restore path.
+- **Database:** SQLite schema version 2; Alembic v1-to-current migration and pre-migration backup tests pass. Production DB migration preserved all 5 jobs; backup retained at `/home/johnapple/MolecularAI/retrosynth.pre-migration-20261229T224556.756052Z.sqlite3`. Automated restore is not implemented.
 
 ## Application results
 
@@ -58,7 +58,7 @@ requirements remain release gaps.
 
 ## Remaining issues and constraints
 
-1. No useful complete benign retrosynthesis route has been demonstrated.
+1. A real engine-solved route is demonstrated, but reaction classifications are `0.0 Unrecognized` and no independent chemistry validation has been performed.
 2. No official, licensed hazard or regulatory data is bundled or authorized; synthetic sample data is not evidence.
 3. Dedicated identity-by-CAS lookup, local LLM, database backup/restore and several requested GUI sections are missing.
 4. Research results are not linked to reports; no real online provider call was made.
@@ -71,6 +71,6 @@ requirements remain release gaps.
 ## Release readiness
 
 **NOT RELEASE READY.** The app is a tested local research prototype, not a validated synthesis planner or regulatory
-screening service. The real engine is installed and exercised, but no complete route was produced; official datasets
-are absent; and reporting/recovery items remain incomplete or unverified. See `RELEASE_ACCEPTANCE.md` for the
-release gates and completion conditions.
+screening service. Actual engine route output and GUI rendering are verified, but route chemistry is not independently
+validated; official datasets are absent; automated restore and other reporting/recovery items remain incomplete or
+unverified. See `reports/ACCEPTANCE.md` for the phase-specific release gates and evidence.

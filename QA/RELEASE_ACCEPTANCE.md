@@ -6,7 +6,7 @@
 
 | Gate | Result | Evidence |
 |---|---|---|
-| Application build and backend regression | Pass | 95 passed, 1 expected default integration skip; frontend type-check/build passed |
+| Application build and backend regression | Pass | 98 passed, 1 expected default integration skip; frontend type-check/build passed |
 | Actual chemistry/retrosynthesis engine | Partial | Local AiZynthFinder search and cancellation passed, but benign ethanol/aspirin searches did not produce a complete route |
 | Screening behavior and safety wording | Pass for software logic | Synthetic-fixture tests cover exact/possible/conflict/unknown/no-match; no status implies safety or legal clearance |
 | Authoritative data coverage | Not met | No official hazard/regulatory dataset was supplied or imported; sample records are fabricated test data only |

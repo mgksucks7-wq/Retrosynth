@@ -1,15 +1,17 @@
+import asyncio
 import csv
 import json
 
 import httpx
 import pytest
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
 from backend.app import name_resolver, reports, retro
 from backend.app.db import Compound, Job
 from backend.app.evidence import (BRAVE_URL, EvidenceClient, EvidenceError, ExternalSearchBlocked,
                                   is_official)
-from backend.app.main import create_app
+from backend.app.main import MAX_UPLOAD_BYTES, _read_upload_limited, create_app
 from conftest import SAMPLE, authenticated_test_client
 
 
@@ -26,6 +28,22 @@ def make_client(settings, db, handler, key="k", local_only=False, enabled=True):
     settings.local_only, settings.external_search_enabled = local_only, enabled
     settings.search_min_interval_s = 0
     return EvidenceClient(settings, db, key, transport=httpx.MockTransport(handler))
+
+
+def test_upload_reader_caps_bytes_before_reading_the_entire_file():
+    class OversizedUpload:
+        requested_size = None
+
+        async def read(self, size):
+            self.requested_size = size
+            return b"x" * size
+
+    upload = OversizedUpload()
+    with pytest.raises(HTTPException) as error:
+        asyncio.run(_read_upload_limited(upload))
+
+    assert error.value.status_code == 413
+    assert upload.requested_size == MAX_UPLOAD_BYTES + 1
 
 
 # ---- evidence ------------------------------------------------------------------------

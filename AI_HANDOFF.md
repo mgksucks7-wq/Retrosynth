@@ -27,8 +27,9 @@ Owner: GitHub `mgksucks7-wq`. Repo is **private** and must stay private.
 Continuing the build? Use the ready-made prompt in `docs/CONTINUE_BUILD_PROMPT.md`. In VS Code with GitHub Copilot, run `/build-retrosynth`, `/diagnose-no-routes`, `/verify-route-display`, `/finish-retrosynth` or `/safety-audit` (`.github/prompts/`); standing rules are in `.github/copilot-instructions.md`.
 
 ## 2. Non-negotiable rules (from the spec)
-1. **Screen and flag; never optimize routes to evade chemical controls.** Do not add precursor
-   substitution, route ranking, or search objectives aimed at avoiding DEA or other controls.
+1. **Screen and flag; keep route search independent of screening results.** Do not gate or steer
+   searches based on findings, add precursor substitution, route ranking, or search objectives aimed
+   at avoiding DEA or other controls.
 2. "No exact match" must never read as safe / legal / unregulated / approved. It is always "not clearance".
 3. Listed, possible, conflicting, unknown or unreviewed items block any "compliant" label.
    `screening.compliance_label` is the single place this is decided; tests enforce it.
@@ -56,7 +57,7 @@ backend/app/
   reports.py         HTML (Jinja2, autoescape), CSV, and JSON report data
   main.py            FastAPI app, Host/Origin checks, all /api routes
 frontend/            React + TS + Vite single-page UI (builds to frontend/dist, served by FastAPI)
-tests/               pytest (95 passed, 1 skipped in the current test environment; see reports/TEST_REPORT.md)
+tests/               pytest (98 passed, 1 skipped in the current test environment; see reports/TEST_REPORT.md)
 scripts/             install, download_models, doctor, launch, clickable desktop entry, uninstall, freeze
 docs/                ADR-001, STATUS, INSTALL, TROUBLESHOOTING, LICENSES, EVIDENCE
 reports/             TEST_REPORT.md
@@ -66,26 +67,33 @@ Run tests: `pip install -r requirements-dev.txt && pytest`. Dev server: `python 
 ## 4. State as of 2026-12-29
 Verified on Pop!_OS 24.04 with Python 3.12.16 and AiZynthFinder 4.4.1. The official public model/stock files are
 installed locally (about 754 MB); the AiZynthFinder code is MIT, but separate model/stock licensing could not be
-verified and those assets must not be redistributed. The adapter now explicitly selects configured stocks when it
-launches `aizynthcli`. A real aspirin search completes and parses, but returned an unsolved target-only tree
-(`is_solved=false`, zero steps); no aspirin synthesis route has been demonstrated. A real integration search and
-process-group cancellation test pass. The retrosynthesis screen accepts a target alone or with optional available
-chemicals pasted/imported as line-separated SMILES. When supplied, those entries are validated and converted to a
-per-job InChIKey stock used instead of the configured catalog; when omitted, the configured stock is used. The
-generated stock file has user-only permissions. Live UI searches with ethanol as target completed both with an
-explicit user stock and with the stock field blank. Neither produced a complete route; the blank-stock search
-reported ethanol unavailable in the configured catalog. The UI correctly labels incomplete trees and allows
-filtering screened result molecules by status and text. A real integration test confirms the engine sees the custom
-stock name. Both pasted inventory and a local SMI-file upload were manually exercised in the browser. The parser
-has also been checked against real output. The current lock pins
-PyArrow 19.0.1 for compatibility with NumPy 1.26.4. See `docs/STATUS.md` and `reports/TEST_REPORT.md`.
-Target name conversion is available through local OPSIN 2.10.0, installed outside the repository with a verified
-SHA-256 checksum. Retrosynthesis automatically resolves valid local names such as ethanol when submitted directly;
-unsupported names return a clear error. No name is sent over the network. The local ethanol model search produced
-no candidate disconnection: it was not in stock, and the engine returned a one-node tree with zero transforms.
+verified and those assets must not be redistributed. The one-node/no-reaction bug was isolated to YAML key sorting:
+`yaml.safe_dump` sorted `expansion` alphabetically, moving `ringbreaker` ahead of `uspto`; AiZynthFinder CLI
+selects the first configured expansion policy when no `--policy` is supplied. `build_job_config` now serializes
+with `sort_keys=False`. Direct CLI with the original config solved aspirin in 1 step (46 routes, `uspto` used 63
+times). A sorted-config reproduction returned aspirin unsolved with 0 steps, empty policy counts, one expansion
+call, and 50 generated reactants. With the corrected app config, direct CLI solved ibuprofen in 3 steps; an
+isolated browser search also completed with 3 steps, 746 routes, and a displayed 3-reaction tree. These are actual
+engine outputs, not independently validated chemistry. The UI screened the molecules present across its 8
+displayed routes (14 unique compounds); with no reference records, each was UNKNOWN / Not clearance and the UI
+disclosed that unlisted reagents/solvents were not screened. Project save/history reopen and HTML/CSV/JSON report
+requests (all HTTP 200) were exercised in the same local browser. A real integration search and process-group
+cancellation test pass.
+
+The retrosynthesis screen accepts a target alone or with optional available chemicals pasted/imported as
+line-separated SMILES. When supplied, those entries are validated and converted to a per-job InChIKey stock used
+instead of the configured catalog; when omitted, the configured stock is used. The generated stock file has
+user-only permissions. The current lock pins PyArrow 19.0.1 for compatibility with NumPy 1.26.4. See
+`docs/STATUS.md` and `reports/TEST_REPORT.md`. Target name conversion is available through local OPSIN 2.10.0,
+installed outside the repository with a verified SHA-256 checksum. Retrosynthesis automatically resolves valid
+local names such as ethanol when submitted directly; unsupported names return a clear error. No name is sent over
+the network. The older ethanol one-node result predates the policy-order fix; ethanol has not yet been rerun with
+the corrected adapter. The existing production database was backed up and migrated to schema version 2 with
+Alembic; all 5 jobs were preserved, and it still contains no projects or reference records. The backup is
+`/home/johnapple/MolecularAI/retrosynth.pre-migration-20261229T224556.756052Z.sqlite3`.
 
 **Not done:**
-- Alembic migrations; the current versioned SQLite migration only adds the optional project link to existing jobs.
+- Database backups and restore workflow beyond the automatic pre-migration SQLite backup; Alembic upgrade path is implemented and tested.
 - ASKCOS / LARC integration (not evaluated). Graph library for routes (UI uses a nested list).
 - Project JSON download/import round-trip is not automated; JSON export currently acts as a backup, not an import format.
 - GitHub Actions workflow has been added but not observed running on GitHub; full release archive/acceptance pass remains.
@@ -93,7 +101,8 @@ no candidate disconnection: it was not in stock, and the engine returned a one-n
 
 **Still not verified end-to-end:**
 - Full environment removal by `uninstall.sh` (only its safe cancellation path was exercised).
-- A useful retrosynthetic disconnection for aspirin or paracetamol; both returned unsolved target-only trees in observed runs.
+- Independent chemistry validation of the engine-generated route; all three displayed reaction classifications were
+  `0.0 Unrecognized`. Paracetamol and ethanol have not been rerun through the corrected adapter.
 
 ## 5. Things that did NOT work / errors hit (so you do not repeat them)
 | What happened | Cause / status |
@@ -108,7 +117,7 @@ no candidate disconnection: it was not in stock, and the engine returned a one-n
 | Browser console shows a 503 on the retrosynthesis page when nothing is installed | Intended behavior (refuses instead of faking routes), not a bug. |
 | WebFetch of AiZynthFinder docs: first attempt rate-limited; the config page did **not** describe `download_public_data` or the `config.yml` it writes | fixed/verified; the real config uses `expansion.uspto`, `expansion.ringbreaker`, `filter.uspto`, and `stock.zinc`; path detection and job config handling were tested against it. |
 | System Python here is 3.13 | AiZynthFinder 4.4.1 supports only Python 3.10-3.12, so it could not be installed under the system interpreter. The app environment now uses Python 3.12 (`environment.yml`). |
-| First live search produced a one-node unsolved tree even though the configured stock file existed | fixed for stock activation; `aizynthcli` requires explicit `--stocks` selection. `JobRunner` now passes configured stock names and the real integration test confirms `stock_info` includes `zinc`. The aspirin target still has no demonstrated retrosynthetic disconnection. |
+| First live search produced a one-node unsolved tree even though the configured stock file existed | Root cause fixed: default `yaml.safe_dump` sorted expansion policies so `ringbreaker` became first; AiZynthFinder CLI then selected it by default. `build_job_config` now preserves the source order with `sort_keys=False`; configured stocks are also passed with `--stocks`. Direct CLI and app UI now produce real solved aspirin and 3-step ibuprofen output. Route chemistry still requires expert validation. |
 
 ## 6. Verified upstream facts (retrieved 2026-12, re-check before relying)
 - AiZynthFinder 4.4.1 (Dec 9, 2025), MIT license, Python >=3.10,<3.13, `pip install aizynthfinder[all]`.
@@ -118,7 +127,8 @@ no candidate disconnection: it was not in stock, and the engine returned a one-n
   `number_of_routes`, `top_score`, `search_time`, `trees`.
 - Search limits come from the config `search:` section: `iteration_limit` (100), `time_limit` (120 s),
   `return_first`, `max_transforms` (6). The adapter copies the config per job, overrides only these, and passes
-  configured stock names with `--stocks`.
+  configured stock names with `--stocks`. It also resolves file paths and preserves expansion-policy insertion
+  order because the CLI defaults to the first policy.
 - The public model/stock data have their own license terms. Check before redistributing.
 - Brave Search API: documented endpoint used in `evidence.py`; plans, limits and cost are the provider's.
   Not exercised against the real service.
@@ -161,6 +171,9 @@ or `frontend/dist`. Add a test for any change to screening, privacy guards or re
 | 2026-12-29 | Copilot (Copilot SDK in VS Code) | Completed the first full audit pass: expanded supported hazard categories, validated reference JSON/URLs/InChIKeys, attached dataset label/hash to findings and HTML/CSV/JSON reports, added JSON report export, audited project deletion, and corrected the route-screen punctuation. | backend/app/screening.py, backend/app/reference_data.py, backend/app/reports.py, backend/app/main.py, frontend/src/App.tsx, tests, docs, QA | Final test totals and audit evidence are recorded in `QA/TEST_RESULTS.md`; useful synthesis route, official datasets, direct PDF output, and research-to-report linkage remain unavailable or unverified. |
 | 2026-12-29 | Copilot (Copilot SDK in VS Code) | Added a per-user clickable app-menu/Desktop launcher that reuses a local server or starts Retrosynth and opens the browser; installer adds it and uninstaller removes only managed entries. | scripts/open_app.py, scripts/install_desktop_entry.py, scripts/install.sh, scripts/uninstall.sh, tests, docs | Launcher tests pass; generated desktop entries pass `desktop-file-validate`; full backend suite rechecked. |
 | 2026-12-29 | Copilot (Copilot SDK in VS Code) | Reviewed the supplied ZIP and read-only production database; automatically label uploaded records as SAMPLE when explicit synthetic-data markers or reserved `.invalid` source domains are present, and show import warnings in the UI. | backend/app/reference_data.py, frontend/src/App.tsx, tests/test_chem_and_screening.py, AI_HANDOFF.md | 95 passed, 1 skipped; frontend build passed. |
+| 2026-12-29 | Copilot (Copilot SDK in VS Code) | Preserved AiZynthFinder expansion-policy order in copied job configs; captured and rendered a real solved ibuprofen tree; made route search independent of screening results per the owner's current written rule while retaining separate LISTED/Not clearance screening. | backend/app/retro.py, backend/app/main.py, tests, tests/fixtures/aizynth_4_4_1_ibuprofen_solved.json, docs, reports, AI_HANDOFF.md | Targeted parser/screening tests passed; full-suite and frontend build results are recorded in reports/TEST_REPORT.md. Direct CLI aspirin solved in 1 step; corrected app UI ibuprofen solved in 3 steps. |
+| 2026-12-29 | Copilot (Copilot SDK in VS Code) | Replaced the manual SQLite version bump with Alembic revisions, automatic owner-only pre-migration SQLite backups, and v1-to-current/fresh-database upgrade tests; backed up and migrated the existing production DB without losing its 5 jobs. | backend/app/db.py, migrations/, requirements.txt, tests/test_db_migrations.py, docs, AI_HANDOFF.md | Migration tests passed; full-suite result is recorded in reports/TEST_REPORT.md. Production backup retained at `/home/johnapple/MolecularAI/retrosynth.pre-migration-20261229T224556.756052Z.sqlite3`. |
+| 2026-12-29 | Copilot (Copilot SDK in VS Code) | Capped molecule and reference uploads at 20 MiB by reading at most one byte over the limit; recorded the latest backend and frontend verification. | backend/app/main.py, tests/test_evidence_api_reports.py, AI_HANDOFF.md, docs, reports, QA | pytest 98 passed, 1 skipped; frontend TypeScript check and Vite build passed with the existing Node 20 Micromamba environment. |
 
 ## 11. Error log (append newest at the bottom; never delete, mark `fixed`)
 | Date | Author | What you tried | Exact error / symptom | Cause / status |
@@ -191,5 +204,11 @@ or `frontend/dist`. Add a test for any change to screening, privacy guards or re
 | 2026-12-29 | Copilot (Copilot SDK in VS Code) | `git diff --cached --check` | `QA/FINAL_ACCEPTANCE_REPORT.md:3: trailing whitespace.` | fixed by removing trailing spaces from the generated report. |
 | 2026-12-29 | Copilot (Copilot SDK in VS Code) | `git pull origin main` | `fatal: Need to specify how to reconcile divergent branches.` | fixed by choosing a non-rewriting merge explicitly with `git pull --no-rebase origin main`. |
 | 2026-12-29 | Copilot (Copilot SDK in VS Code) | `git pull --no-rebase origin main` | `CONFLICT (content): Merge conflict in AI_HANDOFF.md`<br>`Automatic merge failed; fix conflicts and then commit the result.` | merging concurrent changelog additions; resolved by retaining both the fetched Claude prompt entry and local audit entries. |
+| 2026-12-29 | Copilot (Copilot SDK in VS Code) | Reproduced the pre-fix job-config policy order with a YAML dump that sorts keys | `is_solved=false`, `number_of_routes=1`, `number_of_steps=0`, `policy_used_counts={}`, `profiling={expansion_calls: 1, iterations: 500, reactants_generations: 50}` | Fixed in `build_job_config` by preserving insertion order; the corrected app config selects `uspto` and solved aspirin/ibuprofen runs were observed. |
+| 2026-12-29 | Copilot (Copilot SDK in VS Code) | `micromamba run -n retrosynth pytest -q tests/test_retro_integration.py tests/test_route_screening.py` | `/tmp/mambafa5x5zhbijs: line 5: exec: pytest: not found` | The engine environment intentionally lacks development-only pytest. Re-ran with repository `./.venv/bin/pytest`; targeted route tests passed. |
+| 2026-12-29 | Copilot (Copilot SDK in VS Code) | Browser `clickElement` attempts on navigation/disclosure controls | `locator.click: Timeout 10000ms exceeded` while waiting for the element to be visible, enabled and stable | Browser harness stability timeout; the same controls were activated with Playwright forced clicks and the UI workflows completed. |
+| 2026-12-29 | Copilot (Copilot SDK in VS Code) | Review route-start API against the owner's current independence rule | Existing behavior returned `403 Target has an exact match in active hazard/regulatory reference data; route generation is blocked. Screening and reporting remain available.` | Removed the screening-dependent gate; a regression test verifies a LISTED screening result remains visible while route-start proceeds independently. |
+| 2026-12-29 | Copilot (Copilot SDK in VS Code) | First Alembic v1-to-v2 migration test using `op.add_column` with a foreign key | `NotImplementedError: No support for ALTER of constraints in SQLite dialect. Please refer to the batch mode feature which allows for SQLite migrations using a copy-and-move strategy.` | Fixed using `op.batch_alter_table(..., recreate="always")`; migration test rerun. |
+| 2026-12-29 | Copilot (Copilot SDK in VS Code) | Retried the Alembic SQLite migration using batch mode with an unnamed foreign key | `ValueError: Constraint must have a name` | Fixed by naming the foreign key constraint; migration and backup tests pass. |
 
 Template row: `| YYYY-MM-DD | who | command or action | exact error text | cause; fixed / open / workaround |`

@@ -162,7 +162,8 @@ def build_job_config(settings: Settings, limits: dict, job_dir: Path,
         cfg["stock"] = stock
     cfg.setdefault("search", {}).update(limits)
     out = job_dir / "config.yml"
-    out.write_text(yaml.safe_dump(cfg))
+    # AiZynthFinder's CLI defaults to the first configured expansion policy.
+    out.write_text(yaml.safe_dump(cfg, sort_keys=False))
     return out
 
 

@@ -124,7 +124,48 @@ def test_route_tree_parser_collects_unique_smiles_and_locations():
     assert aspirin["locations"] == [{"row": 0, "route": 0, "path": []}]
 
 
-def test_non_sample_exact_target_match_blocks_route_generation(client, db):
+def test_real_solved_tree_parser_extracts_every_molecule_location(tmp_path):
+    source = json.loads((FIXTURE.parent / "aizynth_4_4_1_ibuprofen_solved.json").read_text())
+    output = tmp_path / "output.json.gz"
+    with gzip.open(output, "wt", encoding="utf-8") as fh:
+        json.dump(source, fh)
+
+    parsed = retro.parse_output(output)
+    row = parsed["rows"][0]
+    tree = row["trees"][0]
+    assert row["is_solved"] is True
+    assert row["number_of_steps"] == 3
+    assert tree["metadata"]["is_solved"] is True
+    assert tree["scores"]["number of reactions"] == 3
+
+    nodes = []
+
+    def collect(node):
+        nodes.append(node)
+        for child in node.get("children", []):
+            collect(child)
+
+    collect(tree)
+    assert [node["type"] for node in nodes].count("mol") == 6
+    assert [node["type"] for node in nodes].count("reaction") == 3
+    assert all(node["metadata"]["policy_name"] == "uspto"
+               for node in nodes if node["type"] == "reaction")
+    assert [node["smiles"] for node in nodes if node["type"] == "mol" and node["in_stock"]] == [
+        "CC(=O)O", "CS(C)=O", "CC(=O)c1ccc(CC(C)C)cc1",
+    ]
+
+    molecules = retro.route_molecules(parsed["rows"])
+    assert [(item["smiles"], item["locations"][0]["path"]) for item in molecules] == [
+        ("CC(C)Cc1ccc(C(C)C(=O)O)cc1", []),
+        ("CC(=O)O", [0, 0]),
+        ("CC(C)Cc1ccc(C(C)C=O)cc1", [0, 1]),
+        ("CC(C)Cc1ccc(C2(C)CO2)cc1", [0, 1, 0, 0]),
+        ("CS(C)=O", [0, 1, 0, 0, 0, 0]),
+        ("CC(=O)c1ccc(CC(C)C)cc1", [0, 1, 0, 0, 0, 1]),
+    ]
+
+
+def test_route_search_is_independent_of_non_sample_screening_result(client, db, monkeypatch):
     with db.session() as session:
         snapshot = ReferenceSnapshot(label="test", source_file="test.csv", sha256="0" * 64,
                                      is_sample=False, active=True, record_count=1)
@@ -138,9 +179,22 @@ def test_non_sample_exact_target_match_blocks_route_generation(client, db):
             jurisdiction="test", evidence_quality="test", notes="not real regulatory data",
         ))
 
+    received = {}
+
+    def fake_start(self, smiles, limits=None, starter_inchikeys=None, project_id=None):
+        received["smiles"] = smiles
+        received["project_id"] = project_id
+        return 42
+
+    monkeypatch.setattr(retro.JobRunner, "start", fake_start)
+    screening = client.post("/api/screen", json={"smiles": ASPIRIN})
+    assert screening.status_code == 200
+    assert screening.json()["screen"]["status"] == "listed"
+
     response = client.post("/api/retro/jobs", json={"smiles": ASPIRIN})
-    assert response.status_code == 403
-    assert "route generation is blocked" in response.json()["detail"]
+    assert response.status_code == 200
+    assert response.json()["job_id"] == 42
+    assert received == {"smiles": ASPIRIN, "project_id": None}
 
 
 def test_route_start_validates_and_passes_user_starter_chemicals(settings, db, monkeypatch):

@@ -76,6 +76,7 @@ def test_real_downloaded_config_shape_with_sanitized_relative_paths(settings, tm
     copied = yaml.safe_load(retro.build_job_config(settings, {}, job_dir).read_text())
     paths = retro._referenced_paths(copied)
     assert len(paths) == 6 and all(Path(path).is_absolute() for path in paths)
+    assert list(copied["expansion"]) == ["uspto", "ringbreaker"]
     assert retro._configured_stocks(job_dir / "config.yml") == ["zinc"]
 
 

@@ -10,23 +10,25 @@
 | Evidence lookup (Brave) | yes | yes (mocked HTTP) | no real API call ever made in tests |
 | Local-only: no external request | yes | yes | |
 | HTML / CSV / JSON reports | yes, including engine-job route data and screening | yes (API tests; JSON download action generated a blob link in the browser) | Match records and report outputs carry snapshot labels and SHA-256. Browser print-to-PDF action is present; actual PDF file capture is not automated. External research evidence is not linked to reports; omitted reagents/solvents are disclosed |
-| AiZynthFinder adapter | yes; configured stock and per-job user-provided starter stocks supported | real searches, custom-stock selection, and cancellation integration passed | User starter list replaces the configured catalog for that search. Models/config installed locally; ethanol is not in stock and the engine generated no disconnection (one target node, zero transforms); aspirin also returned an unsolved target-only tree. No useful synthesis route has been demonstrated |
+| AiZynthFinder adapter | yes; configured stock and per-job user-provided starter stocks supported; route search is independent of screening results | real direct CLI and app searches, custom-stock selection, cancellation integration, and a real solved route passed | Fixed policy-order loss in copied YAML: default key sorting moved `ringbreaker` ahead of `uspto`, which the CLI selected first. Current adapter preserves order. Direct CLI aspirin solved in 1 step; corrected app UI ibuprofen solved in 3 steps. Engine-generated routes still require expert chemistry validation |
 | Install / doctor / launch scripts | yes | installer, doctor, model download and `launch.sh` run on Pop!_OS 24.04; custom `OPSIN_JAR` override and uninstall cancellation tested | Full environment removal via `uninstall.sh` not performed |
 | Clickable desktop launcher | yes | generated per-user app-menu/Desktop entries validate; launcher detection and shortcut lifecycle tests pass | Opens an existing local Retrosynth or starts the server and opens the browser; graphical click-through was not separately launched |
-| Web UI | target-first workflow; local name-to-SMILES conversion; optional available-chemical SMILES entry/import; result compounds filter by status and text; project-linked search history; report downloads | Node 20 build and manual browser checks across all seven tabs, name conversion, real search, cancellation, screening/provenance display, project create/save/reopen, and SMI file import | Name conversion is local; unsupported common names fail explicitly. Blank inventory uses configured catalog; supplied list becomes only stock. Incomplete trees are labeled as such; if target stock is found, the UI says so without claiming a route. Ethanol searches completed but were unsolved; no useful synthesis route has been demonstrated. Browser download event capture is limited; JSON report API and blob link were verified. Full frontend audit reports 0 vulnerabilities |
+| Web UI | target-first workflow; local name-to-SMILES conversion; optional available-chemical SMILES entry/import; route tree; route-compound status/text filters; project-linked search history; report exports | Node 20 build and manual browser checks across all seven tabs; real ibuprofen route search/render, all-unknown route screening, filter, project create/save/reopen, and HTML/CSV/JSON exports | Corrected live route rendered three reaction nodes; 14 compounds from 8 displayed routes showed UNKNOWN / Not clearance with no reference records. HTML/CSV/JSON report APIs returned 200 and created browser blob links. File download capture, actual PDF file, and chemical validity of model output are unverified |
 | ASKCOS / LARC | no | - | not evaluated; licensing/model requirements need research |
 | OS keyring storage UI | yes | keyring write/error API tests; frontend build | key is sent only to local API, stored by OS keyring, never returned or audited |
-| Schema migration framework | partial | v1-to-v2 migration test preserves existing jobs | SQLite schema has a manual versioned migration; Alembic is not yet used |
+| Schema migration framework | yes | Alembic v1-to-current upgrade test verifies preserved jobs and an owner-only pre-migration SQLite backup; fresh DB stamping tested | Production DB migrated to schema v2 with all 5 jobs preserved; pre-migration backup is `/home/johnapple/MolecularAI/retrosynth.pre-migration-20261229T224556.756052Z.sqlite3` |
 | Per-launch API token | yes | token-required/rejection/rotation tests | random in-memory token per app start; no-store session endpoint; frontend keeps it only in memory |
 | CI | yes | workflow added; not run on GitHub | Python 3.12 tests and Node 20 build |
 | ZIP release | no | - | |
 | Dependency lock | yes | installed in an isolated Python 3.12 virtualenv; `pip check` clean | pins NumPy 1.26.4, PyArrow 19.0.1, and available `rpds-py` 2026.9.1 |
 
-Latest backend verification: `./.venv/bin/pytest -q` -> 95 passed, 1 skipped. With `AIZYNTH_CONFIG` and the engine
+Latest backend verification: `./.venv/bin/pytest -q` -> 98 passed, 1 skipped. With `AIZYNTH_CONFIG` and the engine
 environment on `PATH`, the real integration test -> 1 passed (search, custom user-stock selection, and process-group
-cancellation). In the isolated browser, benign searches were run both with optional user stock and with the field
-blank; a separate aspirin search was canceled through the UI and reached `cancelled`. The ethanol searches completed
-but returned no complete route; ethanol was not in the configured catalog in the blank-stock search. Route-compound
-status and text filters worked. Screening and route JSON report endpoints returned 200 and created blob links. A real
-aspirin run previously returned `is_solved=false`, 0 steps, 1 root node; this is engine output, not a generated route.
+cancellation). In an isolated browser, a project-bound ibuprofen search completed with the real AiZynthFinder 4.4.1
+engine, showing 746 routes and a 3-reaction route tree. Route screening enumerated 14 unique compounds across
+8 displayed routes and returned UNKNOWN / Not clearance for each with an empty reference database; the UI
+disclosed that unlisted reagents/solvents are omitted. Status/text filters, project history reopen, and HTML/CSV/JSON
+report API requests (HTTP 200) plus browser blob links were verified. Earlier unsolved ethanol output predates the
+policy-order fix; ethanol has not been rerun with the corrected adapter. Do not equate an engine-solved output with
+independently validated chemistry.
 Model/stock-specific licensing could not be verified; downloaded assets remain local and must not be redistributed.
