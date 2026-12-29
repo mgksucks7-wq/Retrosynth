@@ -90,8 +90,9 @@ picker and export-to-file/import round trip remain unverified. The temporary iso
   isolated server loaded the new code; subsequent screening and route JSON endpoints returned HTTP 200.
 - A Playwright snippet initially had a promise/optional-chaining mistake; a corrected snippet verified the expected
   filename and blob URL. These were test-harness issues, not application failures.
-- Ethanol and paracetamol have not been rerun with the corrected adapter; the actual engine-generated route has not
-  received independent chemistry validation. Official hazard/regulatory data, live external search,
+- Post-fix direct CLI ethanol and paracetamol searches each reported a one-step solve using the installed config
+  and `uspto` policy; those two targets were not separately searched through the app UI. The engine-generated routes
+  have not received independent chemistry validation. Official hazard/regulatory data, live external search,
   on-disk browser downloads, actual PDF output, local LLM, database restore/corruption recovery,
   clean-room/interrupted installation, full uninstall, OS network isolation, GPU OOM and responsive/accessibility
   testing remain unavailable or unverified.

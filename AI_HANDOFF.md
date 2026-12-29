@@ -73,8 +73,9 @@ selects the first configured expansion policy when no `--policy` is supplied. `b
 with `sort_keys=False`. Direct CLI with the original config solved aspirin in 1 step (46 routes, `uspto` used 63
 times). A sorted-config reproduction returned aspirin unsolved with 0 steps, empty policy counts, one expansion
 call, and 50 generated reactants. With the corrected app config, direct CLI solved ibuprofen in 3 steps; an
-isolated browser search also completed with 3 steps, 746 routes, and a displayed 3-reaction tree. These are actual
-engine outputs, not independently validated chemistry. The UI screened the molecules present across its 8
+isolated browser search also completed with 3 steps, 746 routes, and a displayed 3-reaction tree. Post-fix direct
+CLI runs from the installed config solved ethanol and paracetamol in 1 step each, selecting `uspto`. These are
+actual engine outputs, not independently validated chemistry. The UI screened the molecules present across its 8
 displayed routes (14 unique compounds); with no reference records, each was UNKNOWN / Not clearance and the UI
 disclosed that unlisted reagents/solvents were not screened. Project save/history reopen and HTML/CSV/JSON report
 requests (all HTTP 200) were exercised in the same local browser. A real integration search and process-group
@@ -87,8 +88,9 @@ user-only permissions. The current lock pins PyArrow 19.0.1 for compatibility wi
 `docs/STATUS.md` and `reports/TEST_REPORT.md`. Target name conversion is available through local OPSIN 2.10.0,
 installed outside the repository with a verified SHA-256 checksum. Retrosynthesis automatically resolves valid
 local names such as ethanol when submitted directly; unsupported names return a clear error. No name is sent over
-the network. The older ethanol one-node result predates the policy-order fix; ethanol has not yet been rerun with
-the corrected adapter. The existing production database was backed up and migrated to schema version 2 with
+the network. The older ethanol one-node result predates the policy-order fix; post-fix direct CLI runs solved ethanol
+and paracetamol in 1 step each, but those two targets have not been separately searched through the app UI. The
+existing production database was backed up and migrated to schema version 2 with
 Alembic; all 5 jobs were preserved, and it still contains no projects or reference records. The backup is
 `/home/johnapple/MolecularAI/retrosynth.pre-migration-20261229T224556.756052Z.sqlite3`.
 
@@ -102,7 +104,7 @@ Alembic; all 5 jobs were preserved, and it still contains no projects or referen
 **Still not verified end-to-end:**
 - Full environment removal by `uninstall.sh` (only its safe cancellation path was exercised).
 - Independent chemistry validation of the engine-generated route; all three displayed reaction classifications were
-  `0.0 Unrecognized`. Paracetamol and ethanol have not been rerun through the corrected adapter.
+  `0.0 Unrecognized`. Ethanol/paracetamol post-fix results are direct CLI only; their app UI search flows remain untested.
 
 ## 5. Things that did NOT work / errors hit (so you do not repeat them)
 | What happened | Cause / status |
@@ -142,7 +144,7 @@ Alembic; all 5 jobs were preserved, and it still contains no projects or referen
 
 ## 8. Suggested next steps (in order)
 1. Verify model/stock license terms before any redistribution; assets are already downloaded locally and excluded from Git.
-2. Investigate why benign targets produce no useful retrosynthetic disconnections; do not report an unsolved tree as a route.
+2. Obtain independent chemistry review of actual engine-generated routes; do not infer chemical validity from `is_solved`.
 3. Project JSON import is implemented and API/browser-tested; a complete export-to-file/import round trip and on-disk browser download capture remain unverified.
 4. Use the existing Alembic migration framework for future persisted-schema changes.
 5. Evaluate ASKCOS/LARC licensing and model requirements without integrating until approved.
@@ -181,6 +183,7 @@ or `frontend/dist`. Add a test for any change to screening, privacy guards or re
 | 2026-12-29 | Copilot (Copilot SDK in VS Code) | Added manual SQLite backup and restore-to-new-file CLI options using the online backup API, restrictive file permissions, integrity checks, and no-overwrite semantics; reused the helper for migration backups. | backend/app/db.py, scripts/backup_database.py, tests/test_db_backup.py, docs, QA, AI_HANDOFF.md | Focused backup/migration tests: 6 passed; full backend: 102 passed, 1 skipped; frontend build passed. No production backup or restore was performed by the CLI. |
 | 2026-12-29 | Copilot (Copilot SDK in VS Code) | Added bounded, validated project JSON import that restores molecule records atomically and explicitly reports that search history is not recreated; exposed it in the molecule workspace. | backend/app/main.py, frontend/src/App.tsx, tests/test_evidence_api_reports.py, docs, QA, AI_HANDOFF.md | Project import regressions passed; latest full-suite and frontend results are recorded in reports/TEST_REPORT.md. |
 | 2026-12-29 | Copilot (Copilot SDK in VS Code) | Verified project JSON import in an isolated browser session using a benign ethanol record; confirmed the new project, molecule row, and explicit search-history omission message. | frontend/src/App.tsx, backend/app/main.py, docs, QA, AI_HANDOFF.md | Browser-driven import request returned HTTP 200 and displayed the expected project/compound. The temporary database and servers were removed/stopped; native file-picker and export/download round-trip remain unverified. |
+| 2026-12-29 | Copilot (Copilot SDK in VS Code) | Re-ran direct AiZynthFinder 4.4.1 searches after the policy-order repair for benign ethanol and paracetamol using the installed model/config. | `micromamba run -n retrosynth aizynthcli --config ~/MolecularAI/models/aizynthfinder/config.yml --smiles TARGET.smi --output OUT.json.gz` | Ethanol: solved, 1 step, 11 routes, `uspto` 14 times; paracetamol: solved, 1 step, 46 routes, `uspto` 73 times. Configured app engine/cancellation integration also passed (1 passed, 8 deselected); chemistry remains independently unvalidated. |
 
 ## 11. Error log (append newest at the bottom; never delete, mark `fixed`)
 | Date | Author | What you tried | Exact error / symptom | Cause / status |
@@ -231,4 +234,5 @@ or `frontend/dist`. Add a test for any change to screening, privacy guards or re
 | 2026-12-29 | Copilot (Copilot SDK in VS Code) | Second attempt to append the project-test patch failure using an incorrect preceding row | `Failed to find expected lines in /home/johnapple/retroisythn/retrosynth/AI_HANDOFF.md:` | The log rows lacked the assumed additional text; appended this record using only the stable template-row context. |
 | 2026-12-29 | Copilot (Copilot SDK in VS Code) | Browser tab click and file-payload setup using the automation harness | `locator.click: Timeout 10000ms exceeded` while waiting for the element to be visible, enabled and stable; `ReferenceError: Buffer is not defined`; `ReferenceError: TextEncoder is not defined` | Harness limitations, not application errors. A DOM click and a browser `File`/`DataTransfer` change event exercised the UI callback and completed the import successfully; native file-picker behavior was not tested. |
 | 2026-12-29 | Copilot (Copilot SDK in VS Code) | Probe `/api/status` without a bearer token and stop both temporary servers with one multi-PID kill command | `{"detail":"Missing or invalid local API token"}` (HTTP 401); `Command not executed. The 'kill' command must specify at least one numeric PID. Usage: kill <PID> or kill -9 <PID>.` | Expected API authentication rejection; browser-authenticated requests succeeded. The command runner accepts one PID per `kill` call, so both exact temporary PIDs were stopped separately and the isolated QA database was removed. |
+| 2026-12-29 | Copilot (Copilot SDK in VS Code) | Two documentation patch attempts to record post-fix engine results | `Failed to find expected lines in /home/johnapple/retroisythn/retrosynth/AI_HANDOFF.md: observed. With the corrected app config, direct CLI solved ibuprofen in 3 steps; an isolated browser search also completed with 3 steps, 746 routes, and a displayed 3-reaction tree.`<br>`Failed to find expected lines in /home/johnapple/retroisythn/retrosynth/docs/STATUS.md: report API requests (HTTP 200) plus browser blob links were verified. Earlier unsolved ethanol output predates the policy-order fix; ethanol has not been rerun with the corrected adapter. Do not equate an engine-solved output with independently validated chemistry.` | Patch context used stale wording and an inexact final phrase; inspected current lines and applied narrower updates. No source files were lost or changed by the failed attempts. |
 Template row: `| YYYY-MM-DD | who | command or action | exact error text | cause; fixed / open / workaround |`

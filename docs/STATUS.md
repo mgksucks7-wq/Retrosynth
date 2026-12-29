@@ -10,7 +10,7 @@
 | Evidence lookup (Brave) | yes | yes (mocked HTTP) | no real API call ever made in tests |
 | Local-only: no external request | yes | yes | |
 | HTML / CSV / JSON reports | yes, including engine-job route data and screening | yes (API tests; JSON download action generated a blob link in the browser) | Match records and report outputs carry snapshot labels and SHA-256. Browser print-to-PDF action is present; actual PDF file capture is not automated. External research evidence is not linked to reports; omitted reagents/solvents are disclosed |
-| AiZynthFinder adapter | yes; configured stock and per-job user-provided starter stocks supported; route search is independent of screening results | real direct CLI and app searches, custom-stock selection, cancellation integration, and a real solved route passed | Fixed policy-order loss in copied YAML: default key sorting moved `ringbreaker` ahead of `uspto`, which the CLI selected first. Current adapter preserves order. Direct CLI aspirin solved in 1 step; corrected app UI ibuprofen solved in 3 steps. Engine-generated routes still require expert chemistry validation |
+| AiZynthFinder adapter | yes; configured stock and per-job user-provided starter stocks supported; route search is independent of screening results | real direct CLI and app searches, custom-stock selection, cancellation integration, and a real solved route passed | Fixed policy-order loss in copied YAML: default key sorting moved `ringbreaker` ahead of `uspto`, which the CLI selected first. Current adapter preserves order. Direct CLI aspirin, ethanol, and paracetamol each reported a 1-step solve; corrected app UI ibuprofen solved in 3 steps. Ethanol/paracetamol post-fix checks were direct CLI only, not app UI searches. Engine-generated routes still require expert chemistry validation |
 | Install / doctor / launch scripts | yes | installer, doctor, model download and `launch.sh` run on Pop!_OS 24.04; custom `OPSIN_JAR` override and uninstall cancellation tested | Full environment removal via `uninstall.sh` not performed |
 | Clickable desktop launcher | yes | generated per-user app-menu/Desktop entries validate; launcher detection and shortcut lifecycle tests pass | Opens an existing local Retrosynth or starts the server and opens the browser; graphical click-through was not separately launched |
 | Web UI | target-first workflow; local name-to-SMILES conversion; optional available-chemical SMILES entry/import; route tree; route-compound status/text filters; project-linked search history; report exports | Node 20 build and manual browser checks across all seven tabs; real ibuprofen route search/render, all-unknown route screening, filter, project create/save/reopen, and HTML/CSV/JSON exports | Corrected live route rendered three reaction nodes; 14 compounds from 8 displayed routes showed UNKNOWN / Not clearance with no reference records. HTML/CSV/JSON report APIs returned 200 and created browser blob links. File download capture, actual PDF file, and chemical validity of model output are unverified |
@@ -27,11 +27,14 @@ Latest backend verification: `./.venv/bin/pytest -q` -> latest results are recor
 27.0.0 import fails against NumPy 1.26.4; tests do not require that import. The AiZynthFinder environment uses the
 locked PyArrow 19.0.1. With `AIZYNTH_CONFIG` and the engine
 environment on `PATH`, the real integration test -> 1 passed (search, custom user-stock selection, and process-group
-cancellation). In an isolated browser, a project-bound ibuprofen search completed with the real AiZynthFinder 4.4.1
+cancellation). Direct CLI searches with the installed config reported 1-step solves for aspirin, ethanol, and
+paracetamol; the ethanol and paracetamol post-fix checks used 100 iterations and selected the `uspto` policy.
+In an isolated browser, a project-bound ibuprofen search completed with the real AiZynthFinder 4.4.1
 engine, showing 746 routes and a 3-reaction route tree. Route screening enumerated 14 unique compounds across
 8 displayed routes and returned UNKNOWN / Not clearance for each with an empty reference database; the UI
 disclosed that unlisted reagents/solvents are omitted. Status/text filters, project history reopen, and HTML/CSV/JSON
 report API requests (HTTP 200) plus browser blob links were verified. Earlier unsolved ethanol output predates the
-policy-order fix; ethanol has not been rerun with the corrected adapter. Do not equate an engine-solved output with
-independently validated chemistry.
+policy-order fix; post-fix direct CLI searches solved ethanol and paracetamol in one step each. Their app UI search
+flows have not been separately exercised. Do not equate an engine-solved output with independent chemistry
+validation.
 Model/stock-specific licensing could not be verified; downloaded assets remain local and must not be redistributed.

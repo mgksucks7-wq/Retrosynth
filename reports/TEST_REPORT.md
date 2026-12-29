@@ -27,6 +27,15 @@ first. `build_job_config` now preserves the original `uspto`, `ringbreaker` orde
 app config solved ibuprofen in 3 steps and 745 routes. A separate local browser run completed in 35 seconds with
 746 routes and rendered a three-reaction tree. This confirms actual engine output only; it is not independent
 chemical validation.
+Post-fix direct CLI retests used `micromamba run -n retrosynth aizynthcli` with the installed
+`~/MolecularAI/models/aizynthfinder/config.yml` and `.smi` input files. Ethanol (`CCO`) returned
+`is_solved=true`, 1 step, 11 routes, `policy_used_counts={"uspto":14}`, and profiling
+`expansion_calls=7`, `reactants_generations=262`, `iterations=100` in 1.11 seconds. Paracetamol
+(`CC(=O)Nc1ccc(O)cc1`) returned `is_solved=true`, 1 step, 46 routes,
+`policy_used_counts={"uspto":73}`, and profiling `expansion_calls=33`,
+`reactants_generations=479`, `iterations=100` in 1.68 seconds. Both logs showed the expected `uspto`
+policy selected and output saved successfully. These were direct CLI checks, not app UI searches or independent
+chemical validation.
 Offline name conversion: OPSIN 2.10.0 jar checksum verified and installed under `~/MolecularAI/tools/opsin`;
 the API and browser UI converted `ethanol` and `aspirin` locally to RDKit-valid SMILES. Retrosynthesis now also
 resolves supported plaintext target names locally when submitted directly. Unsupported names return HTTP 422; no
@@ -134,7 +143,8 @@ routes fabricated); evidence tab shows the local-only warning. Not automated in 
 
 ## Not tested or incomplete
 * Full environment removal via `uninstall.sh` (the cancellation path was tested); actual browser-produced PDF output.
-* Useful aspirin/paracetamol retrosynthetic disconnections; observed searches return unsolved target-only trees.
+* App UI searches for ethanol/paracetamol after the policy-order fix; direct CLI reports one-step solves, but app
+  behavior for those targets and independent chemistry validity remain unverified.
 * End-to-end UI flows for route cancellation/failure and actual browser-produced PDF output.
 * Real Brave Search API calls (mocked HTTP only); OS keyring UI in a real desktop session.
 * Browser-generated PDF output, export-to-file/project-import round trip, CI execution
