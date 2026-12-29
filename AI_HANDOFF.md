@@ -73,9 +73,10 @@ selects the first configured expansion policy when no `--policy` is supplied. `b
 with `sort_keys=False`. Direct CLI with the original config solved aspirin in 1 step (46 routes, `uspto` used 63
 times). A sorted-config reproduction returned aspirin unsolved with 0 steps, empty policy counts, one expansion
 call, and 50 generated reactants. With the corrected app config, direct CLI solved ibuprofen in 3 steps; an
-isolated browser search also completed with 3 steps, 746 routes, and a displayed 3-reaction tree. Post-fix direct
-CLI runs from the installed config solved ethanol and paracetamol in 1 step each, selecting `uspto`. These are
-actual engine outputs, not independently validated chemistry. The UI screened the molecules present across its 8
+isolated browser search also completed with 3 steps, 746 routes, and a displayed 3-reaction tree. Post-fix direct CLI runs from the installed config solved
+ethanol and paracetamol in 1 step each, selecting `uspto`. An isolated `JobRunner` run through the app adapter
+solved aspirin in 1 step (46 routes) and ibuprofen in 3 steps (742 routes); both returned parsed trees and used
+`uspto`. These are actual engine outputs, not independently validated chemistry. The UI screened the molecules present across its 8
 displayed routes (14 unique compounds); with no reference records, each was UNKNOWN / Not clearance and the UI
 disclosed that unlisted reagents/solvents were not screened. Project save/history reopen and HTML/CSV/JSON report
 requests (all HTTP 200) were exercised in the same local browser. A real integration search and process-group
@@ -184,6 +185,7 @@ or `frontend/dist`. Add a test for any change to screening, privacy guards or re
 | 2026-12-29 | Copilot (Copilot SDK in VS Code) | Added bounded, validated project JSON import that restores molecule records atomically and explicitly reports that search history is not recreated; exposed it in the molecule workspace. | backend/app/main.py, frontend/src/App.tsx, tests/test_evidence_api_reports.py, docs, QA, AI_HANDOFF.md | Project import regressions passed; latest full-suite and frontend results are recorded in reports/TEST_REPORT.md. |
 | 2026-12-29 | Copilot (Copilot SDK in VS Code) | Verified project JSON import in an isolated browser session using a benign ethanol record; confirmed the new project, molecule row, and explicit search-history omission message. | frontend/src/App.tsx, backend/app/main.py, docs, QA, AI_HANDOFF.md | Browser-driven import request returned HTTP 200 and displayed the expected project/compound. The temporary database and servers were removed/stopped; native file-picker and export/download round-trip remain unverified. |
 | 2026-12-29 | Copilot (Copilot SDK in VS Code) | Re-ran direct AiZynthFinder 4.4.1 searches after the policy-order repair for benign ethanol and paracetamol using the installed model/config. | `micromamba run -n retrosynth aizynthcli --config ~/MolecularAI/models/aizynthfinder/config.yml --smiles TARGET.smi --output OUT.json.gz` | Ethanol: solved, 1 step, 11 routes, `uspto` 14 times; paracetamol: solved, 1 step, 46 routes, `uspto` 73 times. Configured app engine/cancellation integration also passed (1 passed, 8 deselected); chemistry remains independently unvalidated. |
+| 2026-12-29 | Copilot (Copilot SDK in VS Code) | Ran approved benign aspirin and ibuprofen through the real `JobRunner` adapter using an isolated temporary home/database. | Isolated Python `JobRunner.start` with local AiZynthFinder 4.4.1 models and `config.yml`; temporary database removed on exit | Aspirin: solved, 1 step, 46 routes, 100 iterations, 2.57 s. Ibuprofen: solved, 3 steps, 742 routes, 500 iterations, 40.25 s. App parser returned 12 and 8 route trees respectively; no model output was independently chemistry-validated. |
 
 ## 11. Error log (append newest at the bottom; never delete, mark `fixed`)
 | Date | Author | What you tried | Exact error / symptom | Cause / status |

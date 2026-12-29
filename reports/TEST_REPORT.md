@@ -36,6 +36,13 @@ Post-fix direct CLI retests used `micromamba run -n retrosynth aizynthcli` with 
 `reactants_generations=479`, `iterations=100` in 1.68 seconds. Both logs showed the expected `uspto`
 policy selected and output saved successfully. These were direct CLI checks, not app UI searches or independent
 chemical validation.
+An isolated app-adapter check used `JobRunner` with a temporary data home and the local AiZynthFinder 4.4.1
+environment. Aspirin with 100 iterations returned `is_solved=true`, 1 step, 46 routes, 63 `uspto` uses,
+28 expansion calls, 1,027 generated reactants, and 12 parsed trees in 2.57 seconds. Ibuprofen with 500
+iterations returned `is_solved=true`, 3 steps, 742 routes, 2,625 `uspto` uses, 1,960 expansion calls,
+16,721 generated reactants, and 8 parsed trees in 40.25 seconds. The temporary database was removed at exit.
+These adapter results and the previously observed browser tree are genuine model outputs, not independent
+chemical validation.
 Offline name conversion: OPSIN 2.10.0 jar checksum verified and installed under `~/MolecularAI/tools/opsin`;
 the API and browser UI converted `ethanol` and `aspirin` locally to RDKit-valid SMILES. Retrosynthesis now also
 resolves supported plaintext target names locally when submitted directly. Unsupported names return HTTP 422; no

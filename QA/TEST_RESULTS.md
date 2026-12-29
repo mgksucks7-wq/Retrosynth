@@ -77,6 +77,9 @@ picker and export-to-file/import round trip remain unverified. The temporary iso
   capture or actual PDF file was verified.
 - Project JSON import was exercised in Chromium using an isolated temporary home; the displayed project and benign
   molecule matched the imported payload, and search-history omission was explicit.
+- A separate isolated `JobRunner` app-adapter run searched benign aspirin and ibuprofen with the real engine:
+  aspirin solved in 1 step (46 routes, 12 parsed trees); ibuprofen solved in 3 steps (742 routes, 8 parsed trees).
+  The temporary database was removed after the run. No independent chemical validation was performed.
 - The per-user application-menu and Desktop shortcut are installed. The launcher validates an existing local
   Retrosynth instance with its session token, starts the service via micromamba if needed, and opens the browser.
   Shortcut generation, unmanaged-file preservation and service detection are covered by tests; the graphical
