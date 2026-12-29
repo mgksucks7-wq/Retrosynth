@@ -3,6 +3,7 @@ They never fake routes. In a plain checkout they are skipped (and reported as sk
 import time
 
 import pytest
+import yaml
 
 from backend.app import retro
 
@@ -26,10 +27,20 @@ def test_diagnostics_report_missing_accurately(settings):
 
 def test_missing_model_file_detected(settings, tmp_path, monkeypatch):
     cfg = tmp_path / "config.yml"
-    cfg.write_text("expansion:\n  default:\n    - missing.onnx\n    - missing.csv.gz\nstock:\n  zinc: missing.hdf5\n")
+    cfg.write_text("expansion:\n  default:\n    - missing.onnx\n    - missing.csv.gz\n  policy_model: missing-policy.onnx\nstock:\n  zinc: missing.hdf5\n")
     monkeypatch.setenv("AIZYNTH_CONFIG", str(cfg))
     d = retro.diagnostics(settings)
     assert d.config_found and not d.ready
+    assert len(d.files_missing) == 4
+
+    job_dir = tmp_path / "job"
+    job_dir.mkdir()
+    copied = yaml.safe_load(retro.build_job_config(settings, {}, job_dir).read_text())
+    assert copied["expansion"]["default"] == [
+        str(tmp_path / "missing.onnx"), str(tmp_path / "missing.csv.gz"),
+    ]
+    assert copied["expansion"]["policy_model"] == str(tmp_path / "missing-policy.onnx")
+    assert copied["stock"]["zinc"] == str(tmp_path / "missing.hdf5")
 
 
 def test_limits_validated():

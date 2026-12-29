@@ -1,7 +1,7 @@
 # ADR-001: Architecture
 
 * **Python 3.12 + micromamba.** AiZynthFinder 4.4.x requires Python 3.10-3.12 (verified on PyPI,
-  Dec 2026), so the app env is pinned to 3.12 (matches requirements.lock, built on 3.12.3) in an isolated micromamba env.
+  Dec 2026); the app env is pinned to 3.12 for compatibility with its supported range and lockfile.
 * **FastAPI + SQLite (SQLAlchemy).** Single-user local app. Schema is created with `create_all` and a
   `schema_meta` version row. **Alembic is not yet wired up**; add migrations before changing the schema.
 * **AiZynthFinder via `aizynthcli` subprocess** (argument array, own process group, hard timeout,

@@ -2,13 +2,16 @@
 
 ## Latest verification
 
-Generated: 2026-12-28  |  Python 3.12.3  |  rdkit 2023.9.6
-Environment: local virtualenv (GPU present, AiZynthFinder 4.4.1 and models not active).
+Generated: 2026-12-28  |  Pop!_OS 24.04  |  Python 3.12.16  |  rdkit 2023.9.6
+Environment: installed `retrosynth` Micromamba environment; AiZynthFinder 4.4.1 installed, models/config absent.
 
-Dependency install: passed after resolving the RDKit/AiZynthFinder constraint.
-pytest: 50 passed, 1 skipped.
-API smoke: `/api/status` served successfully on `127.0.0.1:8765`; local-only and missing-engine warnings were correct.
-Frontend build: not rerun because Node/npm is unavailable in this shell.
+Dependency lock: installed successfully in a fresh Python 3.12 environment; `pip check` reports no broken requirements.
+Installer: `scripts/install.sh` completed on Pop!_OS 24.04; `scripts/doctor.sh` confirms Python dependencies and data directory.
+pytest: 49 passed, 2 skipped in the fresh Python 3.12 lock environment.
+API smoke: `/api/status` served on `127.0.0.1:8765`; local-only mode is on and missing models/config are reported.
+Frontend: `npm ci` and `npm run build` passed under Node 20; `scripts/launch.sh` served the UI shell and API.
+`npm audit --omit=dev`: 0 vulnerabilities; full audit reports 2 build/dev-tool advisories (1 moderate, 1 critical)
+in the Vite/esbuild chain; the suggested fix is a Vite major upgrade and was not applied.
 
 Generated: 2026-12-28T22:21:04Z  |  Python 3.13.18  |  rdkit 2026.09.3
 Environment: cloud sandbox (not Pop!_OS, no GPU, no AiZynthFinder, no models).
@@ -76,8 +79,8 @@ Dashboard loads; molecule validation returns formula/InChIKey/SVG; screening wit
 routes fabricated); evidence tab shows the local-only warning. Not automated in the repo.
 
 ## Not tested
-* `scripts/install.sh`, `download_models.sh`, `launch.sh`, `uninstall.sh` on Pop!_OS/Ubuntu 24.04 (only `bash -n` and `doctor.sh` on a bare box).
-* A real AiZynthFinder search, cancellation and result parsing (integration test is skipped without the engine; the output
+* `download_models.sh`, `launch.sh`, `uninstall.sh` on Pop!_OS/Ubuntu 24.04.
+* A real AiZynthFinder search, cancellation and result parsing (models/config are absent; integration test is skipped; the output
   parser and route-tree rendering were written from upstream docs and are unverified against real output).
 * Real Brave Search API calls (mocked HTTP only). Keyring storage.
 * PDF export (not implemented). Alembic migrations (not implemented). ASKCOS/LARC (not integrated).

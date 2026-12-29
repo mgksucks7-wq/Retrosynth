@@ -28,6 +28,8 @@ SCORE_NOTE = ("Route scores are computed by the engine from neural-network polic
               "experimental confidence. Routes require expert validation.")
 
 LIMITS = {"iteration_limit": (1, 5000), "time_limit": (5, 3600), "max_transforms": (1, 12)}
+PATH_KEYS = {"model", "policy_model", "template", "templates", "path"}
+PATH_SUFFIXES = (".onnx", ".csv", ".csv.gz", ".hdf5", ".h5")
 
 
 @dataclass
@@ -56,19 +58,23 @@ def _engine_version() -> str | None:
 def _referenced_paths(cfg: dict) -> list[str]:
     paths: list[str] = []
 
-    def walk(node, key=""):
+    def is_path_reference(value: str, key: str, section: str) -> bool:
+        return key in PATH_KEYS or section == "stock" or value.lower().endswith(PATH_SUFFIXES)
+
+    def walk(node, key="", section=""):
         if isinstance(node, dict):
             for k, v in node.items():
-                walk(v, k)
+                walk(v, k, section)
         elif isinstance(node, list):
             for v in node:
-                walk(v, key)
-        elif isinstance(node, str) and key in {"model", "template", "templates", "path"}:
-            paths.append(node)
+                walk(v, key, section)
+        elif isinstance(node, str):
+            if is_path_reference(node, key, section):
+                paths.append(node)
 
     for section in ("expansion", "filter", "stock"):
         if section in cfg:
-            walk(cfg[section])
+            walk(cfg[section], section=section)
     return paths
 
 
@@ -127,18 +133,19 @@ def build_job_config(settings: Settings, limits: dict, job_dir: Path) -> Path:
     cfg = yaml.safe_load(settings.aizynth_config.read_text()) or {}
     base = settings.aizynth_config.parent
     # make relative model paths absolute so the copy works from the job directory
-    def absolutize(node, key=""):
+    def absolutize(node, key="", section=""):
         if isinstance(node, dict):
-            return {k: absolutize(v, k) for k, v in node.items()}
+            return {k: absolutize(v, k, section) for k, v in node.items()}
         if isinstance(node, list):
-            return [absolutize(v, key) for v in node]
-        if isinstance(node, str) and key in {"model", "template", "templates", "path"} \
+            return [absolutize(v, key, section) for v in node]
+        if isinstance(node, str) and (key in PATH_KEYS or section == "stock"
+                                      or node.lower().endswith(PATH_SUFFIXES)) \
                 and not os.path.isabs(node):
             return str((base / node).resolve())
         return node
     for section in ("expansion", "filter", "stock"):
         if section in cfg:
-            cfg[section] = absolutize(cfg[section])
+            cfg[section] = absolutize(cfg[section], section=section)
     cfg.setdefault("search", {}).update(limits)
     out = job_dir / "config.yml"
     out.write_text(yaml.safe_dump(cfg))

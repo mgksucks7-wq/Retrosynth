@@ -51,7 +51,7 @@ backend/app/
   reports.py         HTML (Jinja2, autoescape) and CSV
   main.py            FastAPI app, Host/Origin checks, all /api routes
 frontend/            React + TS + Vite single-page UI (builds to frontend/dist, served by FastAPI)
-tests/               pytest (50 pass, 1 integration skipped without engine)
+tests/               pytest (49 pass, 2 skipped on the installed target; see reports/TEST_REPORT.md)
 scripts/             install, download_models, doctor, launch, uninstall, freeze
 docs/                ADR-001, STATUS, INSTALL, TROUBLESHOOTING, LICENSES, EVIDENCE
 reports/             TEST_REPORT.md
@@ -59,8 +59,9 @@ reports/             TEST_REPORT.md
 Run tests: `pip install -r requirements-dev.txt && pytest`. Dev server: `python -m uvicorn backend.app.main:create_app --factory --port 8765`.
 
 ## 4. State as of 2026-12-28
-Done and tested here (sandbox, Python 3.13, no GPU, no engine): everything in section 3 except the items
-below. See `docs/STATUS.md` and `reports/TEST_REPORT.md`.
+Verified on Pop!_OS 24.04 with Python 3.12.16, GPU, and AiZynthFinder 4.4.1 installed; models/config are not
+downloaded. The Python lock installs cleanly, the frontend builds, and the local app starts. See `docs/STATUS.md`
+and `reports/TEST_REPORT.md`.
 
 **Not done:**
 - PDF export (API returns 400 for format=pdf). Alembic migrations (only `create_all` + version row).
@@ -69,11 +70,9 @@ below. See `docs/STATUS.md` and `reports/TEST_REPORT.md`.
 - Delete-project / export-project actions, projects UI (the `projects` table exists but is unused), per-reagent
   screening of route intermediates (see Open questions).
 - A per-launch API auth token (only Host/Origin checks exist).
-- `requirements.lock` (generate with `scripts/freeze.sh` after a verified install).
 
 **Written but never run:**
-- `scripts/install.sh`, `download_models.sh`, `launch.sh`, `uninstall.sh` on real Pop!_OS. Only `bash -n`
-  and `doctor.sh` on a bare box.
+- `download_models.sh`, `launch.sh`, `uninstall.sh` on real Pop!_OS.
 - The AiZynthFinder adapter against a real install. The integration test `test_real_search_and_cancel`
   is skipped here. Treat `retro.parse_output` and the UI's `Tree` component as unverified.
 
@@ -88,8 +87,8 @@ below. See `docs/STATUS.md` and `reports/TEST_REPORT.md`.
 | Session hit a usage limit mid-build (resets ~5:10pm ET) | Work resumed after reset; nothing was lost. |
 | UI smoke test timed out waiting for the UNKNOWN badge | Test bug: Playwright `has-text('Screen')` matched the "Screening" nav button. Fixed with `text-is('Screen')`. The app was fine. |
 | Browser console shows a 503 on the retrosynthesis page when nothing is installed | Intended behavior (refuses instead of faking routes), not a bug. |
-| WebFetch of AiZynthFinder docs: first attempt rate-limited; the config page did **not** describe `download_public_data` or the `config.yml` it writes | The config layout written by `download_public_data` is UNVERIFIED. `retro._referenced_paths` only checks keys `model`, `template`, `templates`, `path` under `expansion`/`filter`/`stock`; real configs may use other shapes (for example `policy_model`, or a stock given as a bare string). Verify against a real downloaded config. |
-| System Python here is 3.13 | AiZynthFinder 4.4.1 supports only Python 3.10-3.12, so it could not be installed or tested in this sandbox. The app env is pinned to 3.12 (`environment.yml`), matching `requirements.lock`. |
+| WebFetch of AiZynthFinder docs: first attempt rate-limited; the config page did **not** describe `download_public_data` or the `config.yml` it writes | The real downloaded config shape remains UNVERIFIED. `retro._referenced_paths` now checks explicit model/path keys, bare file paths with model/stock suffixes, and bare stock strings; unit test covers missing files. Verify against a real downloaded config. |
+| System Python here is 3.13 | AiZynthFinder 4.4.1 supports only Python 3.10-3.12, so it could not be installed under the system interpreter. The app environment now uses Python 3.12 (`environment.yml`). |
 
 ## 6. Verified upstream facts (retrieved 2026-12, re-check before relying)
 - AiZynthFinder 4.4.1 (Dec 9, 2025), MIT license, Python >=3.10,<3.13, `pip install aizynthfinder[all]`.
@@ -111,11 +110,11 @@ below. See `docs/STATUS.md` and `reports/TEST_REPORT.md`.
 4. Should PDF export use WeasyPrint (system libraries) or browser print-to-PDF?
 
 ## 8. Suggested next steps (in order)
-1. On the target machine run the install scripts; fix whatever `doctor.sh` reports; record real errors in section 5.
+1. Review model/stock license terms, run `scripts/download_models.sh`, and check `scripts/doctor.sh`.
 2. Run a real search; compare the output with `parse_output` and `Tree`; fix both; un-skip/extend the integration test.
-3. Verify the real `config.yml` shape and update `_referenced_paths` and `build_job_config`.
+3. Verify the downloaded `config.yml` shape and update `_referenced_paths` and `build_job_config` if needed.
 4. Add the keyring write path, projects UI, export/delete, and Alembic.
-5. Generate `requirements.lock`; add CI running pytest.
+5. Add CI running pytest.
 6. Keep `docs/STATUS.md` and `reports/TEST_REPORT.md` truthful after each change.
 
 ## 9. Conventions
@@ -129,12 +128,19 @@ or `frontend/dist`. Add a test for any change to screening, privacy guards or re
 | 2026-12-28 | Claude Sonnet 5.5 | Added this handoff file and its maintenance rules | AI_HANDOFF.md, README.md | none (docs only) |
 | 2026-12-28 | Copilot (GPT-5.2) | Fixed the dependency resolver conflict by constraining RDKit to the range required by AiZynthFinder 4.4.1; generated the exact lock | requirements.txt, requirements.lock | dependency install passed; pytest 50 passed, 1 skipped; API smoke passed |
 | 2026-12-28 | Claude Sonnet 5.5 | Aligned the app environment to Python 3.12 (was 3.11) so it matches requirements.lock, which was built on 3.12.3. Reviewed the Copilot commits: RDKit pin for AiZynthFinder 4.4.1 was my error (I wrote rdkit>=2024.3 without checking). | scripts/install.sh, environment.yml, docs/ADR-001-architecture.md, docs/INSTALL.md, README.md, AI_HANDOFF.md | pytest 50 passed, 1 skipped (sandbox, rdkit 2026.9, not the pinned 2023.9.6); install.sh syntax check only, NOT run |
+| 2026-12-28 | Copilot (GPT-5.2) | Aligned installer/docs with Python 3.12, made the lock portable and index-compatible, fixed config path detection, and built the UI | scripts, requirements.lock, backend/app/retro.py, tests, docs, frontend build | fresh lock install passed; 49 passed, 2 skipped; Pop!_OS install, doctor, pip check, frontend/API smoke passed |
 
 ## 11. Error log (append newest at the bottom; never delete, mark `fixed`)
 | Date | Author | What you tried | Exact error / symptom | Cause / status |
 |---|---|---|---|---|
 | 2026-12-28 | Claude Sonnet 5.5 | See section 5 for the errors from the initial build | - | Copy new entries here going forward |
 | 2026-12-28 | Copilot (GPT-5.2) | `pip install -r requirements-dev.txt` in a new Python 3.12 virtualenv | `ResolutionImpossible: aizynthfinder 4.4.1 requires rdkit>=2023.9.1,<2024.0.0; requirements.txt requested rdkit>=2024.3` | fixed; dependency range aligned in requirements.txt |
-| 2026-12-28 | Copilot (GPT-5.2) | `git push` to `origin/main` | `remote: Permission to mgksucks7-wq/retrosynth.git denied to johnnyboysksks; HTTP 403` | open; active GitHub account lacks write permission to this repository |
+| 2026-12-28 | Copilot (GPT-5.2) | `pip install -r requirements.lock` in the user's Python 3.11 app environment | `Could not find a version that satisfies the requirement rpds-py==2026.12.2` | fixed; installer now targets Python 3.12 and lock pins available `rpds-py==2026.9.1` |
+| 2026-12-28 | Copilot (GPT-5.2) | Install generated lock from Python 3.11 Micromamba environment | `OSError: [Errno 2] No such file or directory: '/home/conda/feedstock_root/build_artifacts/bld/rattler-build_packaging_hc364b38_1795582404/work'` | fixed; `scripts/freeze.sh` uses `pip list --format=freeze` to avoid local Conda build URLs |
+| 2026-12-28 | Copilot (GPT-5.2) | Run tests after installing AiZynthFinder | `test_missing_model_file_detected` expected diagnostics to reject missing model/stock paths, but diagnostics reported `ready=True` | fixed; diagnostics and copied job configs handle bare model/stock paths; regression test asserts all four missing files |
+| 2026-12-28 | Copilot (GPT-5.2) | `git push` to `origin/main` | `remote: Permission to mgksucks7-wq/retrosynth.git denied to johnnyboysksks; HTTP 403` | fixed; subsequent push succeeded |
+| 2026-12-28 | Copilot (GPT-5.2) | Inspect installed AiZynthFinder version with `aizynthfinder.__version__` | `AttributeError: module 'aizynthfinder' has no attribute '__version__'` | fixed; use `importlib.metadata.version("aizynthfinder")` |
+| 2026-12-28 | Copilot (GPT-5.2) | `micromamba create -p /tmp/retrosynth-node20 nodejs=20 npm` | `Could not solve for environment specs: npm =* * does not exist` | fixed; conda-forge's Node.js package already includes npm |
+| 2026-12-28 | Copilot (GPT-5.2) | `npm audit --prefix frontend` | `2 vulnerabilities (1 moderate, 1 critical)` in Vite/esbuild build tooling | open; production audit reports 0 vulnerabilities; proposed remediation is a Vite major upgrade |
 
 Template row: `| YYYY-MM-DD | who | command or action | exact error text | cause; fixed / open / workaround |`

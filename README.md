@@ -17,8 +17,8 @@ and screen compounds against **your own source-attributed hazard/regulatory refe
 
 ## Status (honest)
 See [docs/STATUS.md](docs/STATUS.md). Short version: backend, screening, evidence adapter, reports and
-tests work and pass here; the installer and real retrosynthesis runs are **untested** (need Pop!_OS +
-model download); PDF export is **not implemented**; the web UI is a first version.
+tests work and pass here; the installer is verified on Pop!_OS, but real retrosynthesis runs still need
+the separately downloaded model data; PDF export is **not implemented**; the web UI is a first version.
 
 ## Quick start (Pop!_OS / Ubuntu 24.04, x86_64)
 ```bash
