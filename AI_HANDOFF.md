@@ -24,7 +24,7 @@ Original spec: the owner's "Master Build Prompt: Fully Functional Local Molecula
 
 Owner: GitHub `mgksucks7-wq`. Repo is **private** and must stay private.
 
-Continuing the build? Use the ready-made prompt in `docs/CONTINUE_BUILD_PROMPT.md`. In VS Code with GitHub Copilot, run `/build-retrosynth` (`.github/prompts/build-retrosynth.prompt.md`); standing rules are in `.github/copilot-instructions.md`.
+Continuing the build? Use the ready-made prompt in `docs/CONTINUE_BUILD_PROMPT.md`. In VS Code with GitHub Copilot, run `/build-retrosynth`, `/diagnose-no-routes`, `/verify-route-display`, `/finish-retrosynth` or `/safety-audit` (`.github/prompts/`); standing rules are in `.github/copilot-instructions.md`.
 
 ## 2. Non-negotiable rules (from the spec)
 1. **Screen and flag; never optimize routes to evade chemical controls.** Do not add precursor
@@ -154,6 +154,7 @@ or `frontend/dist`. Add a test for any change to screening, privacy guards or re
 | 2026-12-29 | Copilot (Copilot SDK in VS Code) | Added offline OPSIN name-to-SMILES conversion for the target input, checksum-pinned installation, and an aspirin alias; chemical text stays local. | backend/app/name_resolver.py, backend/app/main.py, backend/app/config.py, frontend/src/App.tsx, scripts, tests, docs | pytest 71 passed, 1 skipped; local API and UI resolved ethanol and aspirin to RDKit-valid structures; frontend build passed. |
 | 2026-12-29 | Copilot (Copilot SDK in VS Code) | Added saved-molecule projects with linked retrosynthesis history and backward-compatible v1-to-v2 SQLite migration, project JSON export, safe deletion, reliable browser downloads, explicit engine startup errors, and target-in-stock explanation; corrected stale guidance and doctor OPSIN override handling. | backend/app/db.py, backend/app/main.py, backend/app/retro.py, frontend/src/App.tsx, scripts/doctor.sh, tests, README.md, docs, reports | pytest 75 passed, 1 skipped; frontend build, real engine integration, and local launch passed; browser project create/save, SMI inventory import, and search-history reopen worked; a real search correctly explained that acetic acid was already in zinc stock but no precursor route was returned. |
 | 2026-12-29 | Copilot (Copilot SDK in VS Code) | Retrosynthesis now automatically tries offline OPSIN when a target is not valid SMILES, so supported plaintext names can be submitted directly; documented why the local ethanol search remains unsolved. | backend/app/main.py, tests/test_evidence_api_reports.py, docs, reports | pytest 76 passed, 1 skipped; frontend build passed; live browser submission of `ethanol` resolved locally to CCO and returned the engine's unsolved target-only result without claiming a route. |
+| 2026-12-29 | Claude Sonnet 5.5 | Reviewed owner's QA export ZIP and commits fe9ffe8/147c609 (76 passed, 1 skipped in my sandbox). Real searches for ethanol and aspirin return one-node trees with no reactions; aspirin unsolved is suspicious and unexplained. Added Copilot prompts: /diagnose-no-routes, /verify-route-display, /finish-retrosynth, /safety-audit. Prompts not yet run. | .github/prompts/*.prompt.md, AI_HANDOFF.md | docs only |
 
 ## 11. Error log (append newest at the bottom; never delete, mark `fixed`)
 | Date | Author | What you tried | Exact error / symptom | Cause / status |
